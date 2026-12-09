@@ -20,6 +20,19 @@ export async function saveProfile(userId: string, profile: SearchProfile): Promi
   );
 }
 
+export async function hasAiConsent(userId: string): Promise<boolean> {
+  const [row] = await sql<{ ok: boolean }>("select ai_consent_at is not null as ok from profiles where user_id = $1", [userId]);
+  return row?.ok ?? false;
+}
+
+export async function setAiConsent(userId: string, enabled: boolean): Promise<void> {
+  await sql(
+    `insert into profiles (user_id, data, ai_consent_at, updated_at) values ($1, $2, case when $3 then now() end, now())
+     on conflict (user_id) do update set ai_consent_at = case when $3 then coalesce(profiles.ai_consent_at, now()) end`,
+    [userId, JSON.stringify(EMPTY_PROFILE), enabled],
+  );
+}
+
 export async function saveResumeText(userId: string, text: string): Promise<void> {
   await sql(
     `insert into profiles (user_id, data, resume_text, updated_at) values ($1, $2, $3, now())

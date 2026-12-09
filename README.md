@@ -12,7 +12,7 @@ npm run typecheck
 npm run lint
 ```
 
-Locally any invite code works and the database is a PGlite folder, so no setup is needed. Sign up, upload a PDF resume, save the profile, and the dashboard collects jobs on first load (about 10 seconds).
+Locally the invite code is `local`, application answers are encrypted with a random key kept in `.leopad-local-key`, and the database is a PGlite folder, so no setup is needed. Sign up, upload a PDF resume, save the profile, and the dashboard collects jobs on first load (about 10 seconds).
 
 ## Deployment
 

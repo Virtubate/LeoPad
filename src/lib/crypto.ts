@@ -1,12 +1,20 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-const DEV_KEY = "leopad-local-development-key-not-for-production";
+// Gitignored; a random key per checkout, so local data never shares a key with anything else.
+const LOCAL_KEY_FILE = ".leopad-local-key";
+let localKey: Buffer | null = null;
 
 function key(): Buffer | null {
   const secret = process.env.LEOPAD_ENCRYPTION_KEY?.trim() ?? "";
   if (secret.length >= 32) return createHash("sha256").update(secret).digest();
-  return process.env.NODE_ENV === "production" ? null : createHash("sha256").update(DEV_KEY).digest();
+  if (process.env.NODE_ENV !== "development") return null;
+  if (!localKey) {
+    if (!existsSync(LOCAL_KEY_FILE)) writeFileSync(LOCAL_KEY_FILE, randomBytes(32).toString("base64url"), { mode: 0o600 });
+    localKey = createHash("sha256").update(readFileSync(LOCAL_KEY_FILE, "utf8").trim()).digest();
+  }
+  return localKey;
 }
 
 export function encryptionReady(): boolean {

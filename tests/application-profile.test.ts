@@ -10,6 +10,7 @@ import {
 import { chooseOption, resolveAnswer } from "@/lib/answers";
 
 vi.mock("server-only", () => ({}));
+process.env.LEOPAD_ENCRYPTION_KEY = "test-key-that-is-at-least-thirty-two-characters";
 
 function complete(): ApplicationProfile {
   return sanitizeApplicationProfile({

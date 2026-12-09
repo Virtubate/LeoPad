@@ -8,6 +8,7 @@ interface Status {
   remaining: number;
   reviewedToday: number;
   available: boolean;
+  consented: boolean;
 }
 
 const MAX_ROUNDS = 20;
@@ -22,7 +23,7 @@ export function FitReviewer({ initial, dailyLimit }: { initial: Status; dailyLim
   const [total] = useState(initial.remaining);
 
   useEffect(() => {
-    if (started.current || !initial.available || initial.remaining === 0 || initial.reviewedToday >= dailyLimit) return;
+    if (started.current || !initial.available || !initial.consented || initial.remaining === 0 || initial.reviewedToday >= dailyLimit) return;
     started.current = true;
     void (async () => {
       setRunning(true);
@@ -40,7 +41,7 @@ export function FitReviewer({ initial, dailyLimit }: { initial: Status; dailyLim
     })();
   }, [initial, dailyLimit, router]);
 
-  if (!status.available) return null;
+  if (!status.available || !status.consented) return null;
   if (running) {
     const done = Math.max(total - status.remaining, 0);
     return (

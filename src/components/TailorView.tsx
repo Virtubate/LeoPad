@@ -24,6 +24,7 @@ export function TailorView(props: {
   unverified: string[];
   versions: Version[];
   selectedId: string | null;
+  canGenerate: boolean;
 }) {
   const router = useRouter();
   const { doc, versions } = props;
@@ -74,7 +75,7 @@ export function TailorView(props: {
           </select>
           <p className="hint">Choose Product Owner, for example, to lead with backlog and user story work.</p>
         </div>
-        <button className="btn-primary px-5 py-2.5" onClick={generate} disabled={busy}>
+        <button className="btn-primary px-5 py-2.5" onClick={generate} disabled={busy || !props.canGenerate}>
           {busy ? "Tailoring… (about 30 seconds)" : doc ? "Tailor again" : "Tailor my resume"}
         </button>
         {versions.length > 1 && (

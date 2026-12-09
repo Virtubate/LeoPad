@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { error, guard, readJson } from "@/lib/http";
-import { getProfile } from "@/lib/profiles-store";
+import { contactLine, redactContact } from "@/lib/privacy";
+import { getProfile, hasAiConsent } from "@/lib/profiles-store";
+import { LIMITS, release, reserve } from "@/lib/quota";
 import { callOpenRouter, openRouterConfig } from "@/lib/openrouter";
 import {
   buildMessages,
@@ -11,8 +13,6 @@ import {
 } from "@/lib/tailor";
 
 export const maxDuration = 120;
-
-const DAILY_LIMIT = 25;
 
 export async function POST(request: Request) {
   const auth = await guard(request);
@@ -34,25 +34,31 @@ export async function POST(request: Request) {
   );
   if (!job) return error(404, "That job is no longer listed.");
 
-  const [{ count }] = await sql<{ count: number }>(
-    "select count(*)::int as count from tailored_documents where user_id = $1 and created_at > now() - interval '1 day'",
-    [userId],
-  );
-  if (count >= DAILY_LIMIT) return error(429, `You've tailored ${DAILY_LIMIT} resumes today. Try again tomorrow.`);
-
   const profile = (await getProfile(userId))?.profile;
   const input = { resumeText, fullName: profile?.fullName ?? "", focusRole, job };
   const ai = openRouterConfig();
   let doc: TailoredDocument | null;
   let model: string;
   if (ai) {
+    if (!(await hasAiConsent(userId))) return error(403, "Turn on AI reviews first.");
+    if (!(await reserve(userId, "tailor"))) {
+      return error(429, `You've tailored ${LIMITS.tailor} resumes today. Try again tomorrow.`);
+    }
     model = ai.model;
     try {
-      doc = parseTailoredDocument(await callOpenRouter(ai.apiKey, model, buildMessages(input), { timeoutMs: 100_000 }));
+      doc = parseTailoredDocument(
+        await callOpenRouter(ai.apiKey, model, buildMessages({ ...input, resumeText: redactContact(resumeText) }), {
+          timeoutMs: 100_000,
+        }),
+      );
     } catch {
-      return error(502, "The AI service didn't respond. Try again in a minute.");
+      doc = null;
     }
-    if (!doc) return error(502, "The AI reply couldn't be used. Try again.");
+    if (!doc) {
+      await release(userId, "tailor", 1);
+      return error(502, "The AI service didn't give a usable reply. Try again in a minute.");
+    }
+    doc.contact = contactLine(resumeText);
   } else if (process.env.NODE_ENV !== "production") {
     model = "sample";
     doc = sampleTailoring(input, [...(profile?.coreSkills ?? []), ...(profile?.secondarySkills ?? [])]);

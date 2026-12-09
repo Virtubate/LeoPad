@@ -136,3 +136,11 @@ describe("rankJobs", () => {
     ]);
   });
 });
+
+describe("sponsorship wording", () => {
+  it("reads Verkada-style sponsorship statements", async () => {
+    const { sponsorshipSignal } = await import("@/lib/sponsorship");
+    expect(sponsorshipSignal("We do sponsor and take over sponsorship of employment visas for this role.")).toBe("yes");
+    expect(sponsorshipSignal("We do not sponsor visas for this role.")).toBe("no");
+  });
+});

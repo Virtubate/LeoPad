@@ -5,6 +5,7 @@ import { jobsStatus } from "@/lib/jobs";
 import { computeMatches, listMatches, matchesAreStale } from "@/lib/matches";
 import { isProfileReady } from "@/lib/profile";
 import { getProfile } from "@/lib/profiles-store";
+import { AiConsentCard } from "@/components/AiConsent";
 import { FitReviewer } from "@/components/FitReviewer";
 import { JobsRefresher } from "@/components/JobsRefresher";
 import { MatchList } from "@/components/MatchList";
@@ -42,6 +43,9 @@ export default async function Dashboard() {
           <FitReviewer initial={fits} dailyLimit={DAILY_REVIEWS} />
         </div>
       </div>
+      {fits.available && !fits.consented && status.activeJobs > 0 && (
+        <AiConsentCard purpose="Check how well your experience fits each job" />
+      )}
       {status.activeJobs > 0 ? (
         <MatchList matches={matches} needsSponsorship={profile.needsSponsorship} />
       ) : (

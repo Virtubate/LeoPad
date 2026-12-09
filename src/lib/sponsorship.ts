@@ -16,6 +16,9 @@ const POSITIVE = [
   /open to sponsor/i,
   /(is|are) eligible for (visa |h-?1b |immigration )?sponsorship/i,
   /(we|will) sponsor (visas|h-?1b)/i,
+  /\bwe (do |can |will )?sponsor\b/i,
+  /take over (the )?(visa |h-?1b |employment )?(visa )?sponsorship/i,
+  /h-?1b transfers? (are |is )?(welcome|supported|accepted)/i,
 ];
 
 /** What the posting itself says about visa sponsorship. */

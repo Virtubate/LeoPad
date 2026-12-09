@@ -2,16 +2,20 @@ import "server-only";
 import { sql } from "./db";
 import { buildFitMessages, parseFitReview, sampleFitReview, type FitReview } from "./fit";
 import { callOpenRouter, openRouterConfig } from "./openrouter";
+import { redactContact } from "./privacy";
+import { hasAiConsent } from "./profiles-store";
+import { LIMITS, release, reserve, usedToday } from "./quota";
 
 /** Only the best keyword matches get a full review; the rest are unlikely to be worth applying to. */
 export const REVIEW_POOL = 60;
 export const BATCH_SIZE = 4;
-export const DAILY_REVIEWS = 120;
+export const DAILY_REVIEWS = LIMITS.fit;
 
 export interface FitStatus {
   remaining: number;
   reviewedToday: number;
   available: boolean;
+  consented: boolean;
 }
 
 async function pendingKeys(userId: string, limit: number): Promise<string[]> {
@@ -31,21 +35,19 @@ async function pendingKeys(userId: string, limit: number): Promise<string[]> {
 }
 
 export async function fitStatus(userId: string): Promise<FitStatus> {
-  const [pending, [{ count }]] = await Promise.all([
+  const [pending, reviewedToday, consented] = await Promise.all([
     pendingKeys(userId, REVIEW_POOL),
-    sql<{ count: number }>(
-      "select count(*)::int as count from job_fits where user_id = $1 and created_at > now() - interval '1 day'",
-      [userId],
-    ),
+    usedToday(userId, "fit"),
+    hasAiConsent(userId),
   ]);
   const available = openRouterConfig() !== null || process.env.NODE_ENV !== "production";
-  return { remaining: pending.length, reviewedToday: count, available };
+  return { remaining: pending.length, reviewedToday, available, consented };
 }
 
 /** Reviews the next few unreviewed top matches against the user's resume. */
 export async function reviewNextBatch(userId: string): Promise<{ reviewed: number; failed: number } & FitStatus> {
   const before = await fitStatus(userId);
-  if (!before.available || before.remaining === 0 || before.reviewedToday >= DAILY_REVIEWS) {
+  if (!before.available || !before.consented || before.remaining === 0 || before.reviewedToday >= DAILY_REVIEWS) {
     return { reviewed: 0, failed: 0, ...before };
   }
   const [profile] = await sql<{ resume_text: string | null; years: number | null }>(
@@ -54,15 +56,18 @@ export async function reviewNextBatch(userId: string): Promise<{ reviewed: numbe
   );
   if (!profile?.resume_text) return { reviewed: 0, failed: 0, ...before, available: false };
 
-  const keys = await pendingKeys(userId, Math.min(BATCH_SIZE, DAILY_REVIEWS - before.reviewedToday));
+  const ai = openRouterConfig();
+  const wanted = await pendingKeys(userId, BATCH_SIZE);
+  const granted = ai ? await reserve(userId, "fit", wanted.length) : wanted.length;
+  const keys = wanted.slice(0, granted);
+  const resumeText = ai ? redactContact(profile.resume_text) : profile.resume_text;
   const jobs = await sql<{ key: string; title: string; company: string; description: string }>(
     "select key, title, company, description from jobs where key = any($1::text[])",
     [keys],
   );
-  const ai = openRouterConfig();
   const results = await Promise.allSettled(
     jobs.map(async (job) => {
-      const input = { resumeText: profile.resume_text!, yearsExperience: profile.years ?? 0, job };
+      const input = { resumeText, yearsExperience: profile.years ?? 0, job };
       let review: FitReview | null;
       let model: string;
       if (ai) {
@@ -84,6 +89,7 @@ export async function reviewNextBatch(userId: string): Promise<{ reviewed: numbe
     }),
   );
   const reviewed = results.filter((r) => r.status === "fulfilled").length;
+  if (ai) await release(userId, "fit", keys.length - reviewed);
   return { reviewed, failed: results.length - reviewed, ...(await fitStatus(userId)) };
 }
 

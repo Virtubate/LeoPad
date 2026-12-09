@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { sql } from "./db";
@@ -36,11 +36,15 @@ async function startSession(userId: string): Promise<void> {
   });
 }
 
-/** Sign-ups need the invite code once deployed; local development accepts any code. */
+/**
+ * Sign-ups need INVITE_CODE. Without it sign-up is closed, except on a local dev server,
+ * where the code is "local".
+ */
 export function inviteCodeAccepted(code: unknown): boolean {
-  const expected = process.env.INVITE_CODE?.trim();
-  if (!expected) return process.env.NODE_ENV !== "production";
-  return typeof code === "string" && code.trim() === expected;
+  const expected = process.env.INVITE_CODE?.trim() || (process.env.NODE_ENV === "development" ? "local" : "");
+  if (!expected || typeof code !== "string") return false;
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(digest(code.trim()), digest(expected));
 }
 
 export async function signUp(email: string, password: string): Promise<{ error?: string }> {

@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { getProfile } from "@/lib/profiles-store";
+import { getProfile, hasAiConsent } from "@/lib/profiles-store";
 import { unverifiedNumbers, type TailoredDocument } from "@/lib/tailor";
+import { AiConsentCard } from "@/components/AiConsent";
 import { TailorView } from "@/components/TailorView";
 
 export const maxDuration = 120;
@@ -31,6 +32,7 @@ export default async function TailorPage({
   );
   if (!job) notFound();
   const saved = await getProfile(user.id);
+  const consented = await hasAiConsent(user.id);
   const [{ resume_text: resumeText } = { resume_text: null }] = await sql<{ resume_text: string | null }>(
     "select resume_text from profiles where user_id = $1",
     [user.id],
@@ -62,7 +64,9 @@ export default async function TailorPage({
           this posting asks for, without adding anything you haven&apos;t done.
         </p>
       </div>
+      {!consented && <AiConsentCard purpose="Tailoring uses AI" />}
       <TailorView
+        canGenerate={consented}
         jobKey={key}
         applyUrl={job.apply_url || job.url}
         hasResume={Boolean(resumeText)}

@@ -1,14 +1,14 @@
-import { error, guard } from "@/lib/http";
+import { error, guard, readBody } from "@/lib/http";
 import { saveResumeText } from "@/lib/profiles-store";
 import { extractPdfText, MAX_RESUME_BYTES, suggestFromResume } from "@/lib/resume";
 
 export async function POST(request: Request) {
   const auth = await guard(request);
   if ("response" in auth) return auth.response;
-  const length = Number(request.headers.get("content-length") ?? 0);
-  if (length > MAX_RESUME_BYTES + 64 * 1024) return error(413, "Resumes must be under 5 MB.");
-
-  const form = await request.formData().catch(() => null);
+  const body = await readBody(request, MAX_RESUME_BYTES + 64 * 1024);
+  if (!body) return error(413, "Resumes must be under 5 MB.");
+  const contentType = request.headers.get("content-type") ?? "";
+  const form = await new Response(body, { headers: { "content-type": contentType } }).formData().catch(() => null);
   const file = form?.get("resume");
   if (!(file instanceof File)) return error(400, "Choose a PDF resume to upload.");
   if (file.size > MAX_RESUME_BYTES) return error(413, "Resumes must be under 5 MB.");

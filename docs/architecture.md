@@ -55,11 +55,15 @@ Marking a job as applied is refused (with an override) when the user already app
 
 ## Access
 
-Sign-up needs the `INVITE_CODE` secret once deployed (any code works locally). Every API route checks `Sec-Fetch-Site` (or `Origin`) and the session, and every query is scoped to the signed-in user.
+Sign-up needs the `INVITE_CODE` secret; without it sign-up is closed, except on a local dev server where the code is `local`. Request bodies are read with a size cap that stops reading as soon as it is exceeded. Every API route checks `Sec-Fetch-Site` (or `Origin`) and the session, and every query is scoped to the signed-in user.
 
 ## Candidate profile rules
 
 The profile is the single source of truth about a candidate. Every generated resume, cover letter and form answer must trace back to it. Tailoring may reorder, shorten and reword, but never add employers, titles, numbers or skills the profile doesn't contain.
+
+## AI use and limits
+
+Nothing is sent to the AI model until the user turns on AI reviews (dashboard, tailor page, or Profile page; stored as `profiles.ai_consent_at`). Contact details (email, phone, street address, LinkedIn and GitHub links) are removed from the resume before it is sent; the tailored resume's contact line is rebuilt locally. Daily allowances (`ai_quota`: 25 tailorings and 120 fit reviews per user) are reserved with one atomic upsert before each call and given back when a call fails, so parallel requests and deleting results can't exceed them.
 
 ## Fit review
 

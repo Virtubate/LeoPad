@@ -18,9 +18,40 @@ export function error(status: number, message: string): Response {
   return Response.json({ error: message }, { status });
 }
 
+/**
+ * Reads the body, stopping as soon as it passes maxBytes, so an oversized or chunked
+ * upload never sits in memory in full. Returns null when it is too large.
+ */
+export async function readBody(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (declared > maxBytes) return null;
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 export async function readJson(request: Request, maxBytes = 64 * 1024): Promise<Record<string, unknown> | null> {
-  const text = await request.text();
-  if (text.length > maxBytes) return null;
+  const bytes = await readBody(request, maxBytes);
+  if (!bytes) return null;
+  const text = new TextDecoder().decode(bytes);
   try {
     const parsed = JSON.parse(text);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
