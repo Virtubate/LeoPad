@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "./db";
 import { filterReason, rankJobs, roleKey } from "./match";
+import type { Requirement, Verdict } from "./fit";
 import type { Job, SearchProfile, Sponsorship } from "./types";
 
 const MAX_STORED_MATCHES = 1000;
@@ -122,6 +123,7 @@ export interface MatchView {
   notes: string[];
   status: string | null;
   appliedToRepost: string | null;
+  fit: { score: number; verdict: Verdict; summary: string; requirements: Requirement[]; gaps: string[]; sample: boolean } | null;
 }
 
 export async function listMatches(userId: string): Promise<MatchView[]> {
@@ -129,14 +131,18 @@ export async function listMatches(userId: string): Promise<MatchView[]> {
     key: string; title: string; company: string; url: string; apply_url: string; locations: string[];
     location: string; compensation: string; posted_at: Date | null; first_seen_at: Date; score: number;
     matched_skills: string[]; sponsorship: Sponsorship; notes: string[]; status: string | null;
+    fit_score: number | null; verdict: Verdict | null; summary: string | null; requirements: Requirement[] | null;
+    gaps: string[] | null; fit_model: string | null;
   }>(
     `select j.key, j.title, j.company, j.url, j.apply_url, m.locations, j.location, j.compensation, j.posted_at,
-            j.first_seen_at, m.score, m.matched_skills, m.sponsorship, m.notes, a.status
+            j.first_seen_at, m.score, m.matched_skills, m.sponsorship, m.notes, a.status,
+            f.score as fit_score, f.verdict, f.summary, f.requirements, f.gaps, f.model as fit_model
      from matches m
      join jobs j on j.key = m.job_key and j.active
      left join applications a on a.user_id = m.user_id and a.job_key = m.job_key
+     left join job_fits f on f.user_id = m.user_id and f.job_key = m.job_key
      where m.user_id = $1
-     order by m.score desc`,
+     order by coalesce(f.score, m.score) desc, m.score desc`,
     [userId],
   );
   const applied = await sql<{ role_key: string; job_key: string; applied_at: Date | null }>(
@@ -175,6 +181,17 @@ export async function listMatches(userId: string): Promise<MatchView[]> {
       status: r.status,
       appliedToRepost:
         earlier && earlier.job_key !== r.key && earlier.applied_at ? new Date(earlier.applied_at).toISOString() : null,
+      fit:
+        r.fit_score === null
+          ? null
+          : {
+              score: r.fit_score,
+              verdict: r.verdict!,
+              summary: r.summary!,
+              requirements: r.requirements ?? [],
+              gaps: r.gaps ?? [],
+              sample: r.fit_model === "sample",
+            },
     };
   });
 }

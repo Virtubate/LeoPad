@@ -29,6 +29,8 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 | `src/lib/tailor.ts` | Tailoring prompt, OpenRouter call, reply validation, and the check for numbers that aren't in the resume. |
 | `src/lib/application-profile.ts`, `answers.ts` | The application answers every portal asks for, the check that they're complete, and the rules that map a form's question onto them. |
 | `src/lib/application-store.ts`, `crypto.ts` | Stores application answers encrypted (AES-256-GCM, `LEOPAD_ENCRYPTION_KEY`) and the bank of questions forms asked that the answers didn't cover. |
+| `src/lib/fit.ts`, `fits.ts` | The full review of a job description against the resume, and the batches that run it for each user's top matches. |
+| `src/lib/openrouter.ts` | The one client for the AI model (OpenRouter). |
 | `src/lib/resume.ts` | PDF text extraction and skill suggestions from a resume. |
 | `src/lib/auth.ts`, `password.ts`, `http.ts` | Accounts, sessions, and the CSRF and sign-in checks every API route runs. |
 | `src/lib/db.ts` | The only database module: Postgres when `DATABASE_URL` is set, a local PGlite folder otherwise. |
@@ -44,6 +46,7 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 - `applications`: one row per user and job, with status `saved`, `applied`, `interviewing`, `offer`, `rejected` or `skipped`.
 - `application_profiles`: one per user, the application answers as encrypted JSON, plus whether they are complete.
 - `application_questions`: questions a form asked that the answers didn't cover, with the user's answer once given, keyed so the same question matches across companies.
+- `job_fits`: per user and job, the full review: fit score, verdict, summary, each requirement with whether the resume meets it and the evidence, and gaps. Cleared when the user uploads a new resume.
 - `tailored_documents`: every generated resume and cover letter (JSON), per user, job and focus role, kept as versions.
 
 ## Duplicate protection
@@ -57,6 +60,10 @@ Sign-up needs the `INVITE_CODE` secret once deployed (any code works locally). E
 ## Candidate profile rules
 
 The profile is the single source of truth about a candidate. Every generated resume, cover letter and form answer must trace back to it. Tailoring may reorder, shorten and reword, but never add employers, titles, numbers or skills the profile doesn't contain.
+
+## Fit review
+
+Keyword ranking (title, skills, seniority) narrows 15,000 jobs to a few hundred. Then each user's top 60 keyword matches get a full review: the model reads the job's required and preferred qualifications and its day-to-day work, and compares each with what the resume shows the candidate actually doing (kind of work, domain, tools used hands-on, scope, years). A skill listed without matching experience counts as partial at most, and required qualifications outweigh preferred ones. The dashboard ranks reviewed jobs by this fit score and shows the requirement-by-requirement comparison. Reviews run from the dashboard four at a time, up to 120 per user per day. Auto-apply will only apply to good or strong fits.
 
 ## Application answers
 

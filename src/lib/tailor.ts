@@ -1,3 +1,4 @@
+import type { ChatMessage } from "./openrouter";
 import { containsTerm, normalize } from "./text";
 
 export interface TailoredRole {
@@ -30,7 +31,7 @@ export interface TailorInput {
 const MAX_JOB_CHARS = 12_000;
 const MAX_RESUME_CHARS = 20_000;
 
-export function buildMessages(input: TailorInput): { role: "system" | "user"; content: string }[] {
+export function buildMessages(input: TailorInput): ChatMessage[] {
   const system = [
     "You tailor resumes and write cover letters for job applications.",
     "Hard rules:",
@@ -150,24 +151,4 @@ export function sampleTailoring(input: TailorInput, skills: string[]): TailoredD
     coverLetter: "",
     changes: [`Matched ${relevant.length} of your skills to the posting.`, "Add an OpenRouter key to get a fully rewritten resume and cover letter."],
   };
-}
-
-export const DEFAULT_MODEL = "x-ai/grok-4.7";
-
-export async function callOpenRouter(
-  apiKey: string,
-  model: string,
-  messages: ReturnType<typeof buildMessages>,
-): Promise<string> {
-  const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "LeoPad" },
-    body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 4000, response_format: { type: "json_object" } }),
-    signal: AbortSignal.timeout(90_000),
-  });
-  if (!resp.ok) throw new Error(`OpenRouter returned HTTP ${resp.status}`);
-  const data = await resp.json();
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content !== "string") throw new Error("OpenRouter returned no content");
-  return content;
 }

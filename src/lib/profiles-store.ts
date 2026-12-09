@@ -26,4 +26,6 @@ export async function saveResumeText(userId: string, text: string): Promise<void
      on conflict (user_id) do update set resume_text = excluded.resume_text`,
     [userId, JSON.stringify(EMPTY_PROFILE), text],
   );
+  // Reviews compare jobs with the old resume, so they are redone against the new one.
+  await sql("delete from job_fits where user_id = $1", [userId]);
 }

@@ -1,9 +1,11 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { DAILY_REVIEWS, fitStatus } from "@/lib/fits";
 import { jobsStatus } from "@/lib/jobs";
 import { computeMatches, listMatches, matchesAreStale } from "@/lib/matches";
 import { isProfileReady } from "@/lib/profile";
 import { getProfile } from "@/lib/profiles-store";
+import { FitReviewer } from "@/components/FitReviewer";
 import { JobsRefresher } from "@/components/JobsRefresher";
 import { MatchList } from "@/components/MatchList";
 
@@ -20,6 +22,7 @@ export default async function Dashboard() {
     await computeMatches(user.id, profile);
   }
   const matches = status.activeJobs > 0 ? await listMatches(user.id) : [];
+  const fits = await fitStatus(user.id);
 
   return (
     <div className="space-y-6">
@@ -34,7 +37,10 @@ export default async function Dashboard() {
               : "LeoPad is collecting jobs for the first time."}
           </p>
         </div>
-        <JobsRefresher initial={status} />
+        <div className="flex flex-col items-end gap-2">
+          <JobsRefresher initial={status} />
+          <FitReviewer initial={fits} dailyLimit={DAILY_REVIEWS} />
+        </div>
       </div>
       {status.activeJobs > 0 ? (
         <MatchList matches={matches} needsSponsorship={profile.needsSponsorship} />

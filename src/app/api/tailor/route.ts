@@ -2,10 +2,9 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { error, guard, readJson } from "@/lib/http";
 import { getProfile } from "@/lib/profiles-store";
+import { callOpenRouter, openRouterConfig } from "@/lib/openrouter";
 import {
   buildMessages,
-  callOpenRouter,
-  DEFAULT_MODEL,
   parseTailoredDocument,
   sampleTailoring,
   type TailoredDocument,
@@ -43,13 +42,13 @@ export async function POST(request: Request) {
 
   const profile = (await getProfile(userId))?.profile;
   const input = { resumeText, fullName: profile?.fullName ?? "", focusRole, job };
-  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  const ai = openRouterConfig();
   let doc: TailoredDocument | null;
   let model: string;
-  if (apiKey) {
-    model = process.env.OPENROUTER_MODEL?.trim() || DEFAULT_MODEL;
+  if (ai) {
+    model = ai.model;
     try {
-      doc = parseTailoredDocument(await callOpenRouter(apiKey, model, buildMessages(input)));
+      doc = parseTailoredDocument(await callOpenRouter(ai.apiKey, model, buildMessages(input), { timeoutMs: 100_000 }));
     } catch {
       return error(502, "The AI service didn't respond. Try again in a minute.");
     }

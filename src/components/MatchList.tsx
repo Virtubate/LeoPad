@@ -15,6 +15,51 @@ const SPONSORSHIP: Record<string, { label: string; className: string }> = {
   unknown: { label: "Sponsorship not stated", className: "bg-slate-100 text-slate-600" },
 };
 
+const VERDICT: Record<string, { label: string; className: string }> = {
+  strong: { label: "Strong fit", className: "bg-emerald-50 text-emerald-700" },
+  good: { label: "Good fit", className: "bg-indigo-50 text-indigo-700" },
+  stretch: { label: "Stretch", className: "bg-amber-50 text-amber-800" },
+  weak: { label: "Weak fit", className: "bg-rose-50 text-rose-700" },
+};
+
+const MET: Record<string, { label: string; className: string }> = {
+  yes: { label: "Meets", className: "bg-emerald-50 text-emerald-700" },
+  partial: { label: "Partly", className: "bg-amber-50 text-amber-800" },
+  no: { label: "Missing", className: "bg-rose-50 text-rose-700" },
+};
+
+function FitDetails({ fit }: { fit: NonNullable<MatchView["fit"]> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-2">
+      <p className="text-sm text-slate-700">{fit.summary}</p>
+      <button className="mt-1 text-xs font-medium text-indigo-700 hover:text-indigo-900" onClick={() => setOpen((o) => !o)}>
+        {open ? "Hide requirements" : `How you compare on ${fit.requirements.length} requirements`}
+      </button>
+      {open && (
+        <ul className="mt-2 space-y-1.5">
+          {fit.requirements.map((r, i) => (
+            <li key={i} className="flex gap-2 text-xs">
+              <span className={`h-fit shrink-0 rounded px-1.5 py-0.5 font-medium ${MET[r.met].className}`}>{MET[r.met].label}</span>
+              <span>
+                <span className="font-medium text-slate-800">{r.text}</span>
+                {r.importance === "nice" && <span className="text-slate-400"> (preferred)</span>}
+                {r.evidence && <span className="block text-slate-500">{r.evidence}</span>}
+              </span>
+            </li>
+          ))}
+          {fit.gaps.length > 0 && (
+            <li className="pt-1 text-xs text-slate-600">
+              <span className="font-medium">To strengthen your case:</span> {fit.gaps.join(" ")}
+            </li>
+          )}
+          {fit.sample && <li className="text-xs text-amber-700">Sample review: no AI model is connected in this environment.</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function scoreColor(score: number): string {
   if (score >= 80) return "bg-emerald-600";
   if (score >= 65) return "bg-indigo-600";
@@ -109,13 +154,17 @@ export function MatchList({ matches, needsSponsorship }: { matches: MatchView[];
         {visible.slice(0, limit).map((m) => {
           const status = statuses[m.key];
           const sponsorship = SPONSORSHIP[m.sponsorship] ?? SPONSORSHIP.unknown;
+          const shown = m.fit ? m.fit.score : m.score;
           return (
             <li key={m.key} className="card flex gap-4 p-4 sm:p-5">
-              <div
-                className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl text-lg font-semibold text-white ${scoreColor(m.score)}`}
-                title="Match score out of 100"
-              >
-                {Math.round(m.score)}
+              <div className="flex shrink-0 flex-col items-center gap-1">
+                <div
+                  className={`grid h-12 w-12 place-items-center rounded-xl text-lg font-semibold text-white ${scoreColor(shown)}`}
+                  title={m.fit ? "How well your experience meets this job's requirements, out of 100" : "Keyword match out of 100. The full review is pending."}
+                >
+                  {Math.round(shown)}
+                </div>
+                <span className="text-[10px] uppercase tracking-wide text-slate-400">{m.fit ? "Fit" : "Keywords"}</span>
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -145,6 +194,11 @@ export function MatchList({ matches, needsSponsorship }: { matches: MatchView[];
                   </p>
                 )}
                 <div className="mt-2 flex flex-wrap gap-1.5">
+                  {m.fit && (
+                    <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${VERDICT[m.fit.verdict].className}`}>
+                      {VERDICT[m.fit.verdict].label}
+                    </span>
+                  )}
                   {(needsSponsorship || m.sponsorship !== "unknown") && (
                     <span className={`rounded px-1.5 py-0.5 text-xs ${sponsorship.className}`}>{sponsorship.label}</span>
                   )}
@@ -157,6 +211,7 @@ export function MatchList({ matches, needsSponsorship }: { matches: MatchView[];
                       <span key={n} className="rounded bg-orange-50 px-1.5 py-0.5 text-xs text-orange-700">{n}</span>
                     ))}
                 </div>
+                {m.fit && <FitDetails fit={m.fit} />}
               </div>
               <div className="flex shrink-0 flex-col gap-2 sm:w-36">
                 <a href={safeUrl(m.applyUrl || m.url)} target="_blank" rel="noopener noreferrer" className="btn-primary">
