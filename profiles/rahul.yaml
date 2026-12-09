@@ -1,0 +1,158 @@
+# Master profile for Rahul Muthavarapu. Everything the tailoring step writes must trace back to this file.
+name: Rahul Muthavarapu
+location: San Diego, California
+contact:
+  email: rahul5muthavarapu@gmail.com  # resumes disagree (gmail vs ucr.edu); pick one for applications
+  phone: "+1 951-313-7090"
+  linkedin: linkedin.com/in/rmuth004
+
+# WE HUB Nov 2019 - Sep 2022, Hyperspace internship Jul - Sep 2024, People Integra Jul 2025 - present.
+# That is about 4.5 years; the March resume's "5+" overstates it.
+years_experience: 4.5
+
+work_authorization:
+  needs_sponsorship: true  # confirm: now or in the future (H-1B)
+
+search:
+  target_titles:
+    - Technical Product Analyst
+    - Data Product Analyst
+    - Internal Tools Analyst
+    - Product Analyst
+    - Business Systems Analyst
+    - Finance Systems Analyst
+    - Business Applications Analyst
+    - ERP Analyst
+    - Systems Analyst
+    - Business Analyst
+    - Business Intelligence Analyst
+    - Data Analyst
+    - Product Operations Analyst
+    - Revenue Systems Analyst
+    - Technical Product Owner
+  exclude_title_terms:
+    - engineer
+    - engineering
+    - scientist
+    - intern
+    - internship
+    - sales
+    - account executive
+    - recruiter
+    - designer
+    - counsel
+    - attorney
+    - marketing
+    - director
+    - principal
+    - staff
+    - security
+    - investor relations
+    - payroll
+    - compensation
+    - tax
+  countries: [US]
+  preferred_locations: [San Diego, Remote]
+  remote_ok: true
+  max_posted_days: 30
+  min_score: 45
+
+skills:
+  core:
+    - SQL
+    - requirements
+    - business requirements
+    - stakeholders
+    - process improvement
+    - process mapping
+    - workflows
+    - automation
+    - data modeling
+    - dashboards
+    - ERP
+    - finance systems
+    - Snowflake
+    - Python
+    - Tableau
+    - Power BI
+    - UAT
+    - internal tools
+    - LLM
+    - AI agents
+  secondary:
+    - Jira
+    - Agile
+    - Scrum
+    - ETL
+    - Qlik
+    - order to cash
+    - procure to pay
+    - record to report
+    - month end close
+    - reconciliation
+    - accounts payable
+    - accounts receivable
+    - invoicing
+    - FP&A
+    - budget
+    - Coupa
+    - Concur
+    - Infor
+    - Oracle
+    - XML
+    - EDI
+    - SOX
+    - n8n
+    - Copilot
+    - prompt engineering
+    - generative AI
+    - Azure DevOps
+    - functional specifications
+    - user stories
+    - product owner
+    - data migration
+    - integrations
+    - APIs
+    - reporting
+    - business intelligence
+    - cross-functional
+    - change management
+
+experience:
+  - title: Technical Product Analyst / Lead, Finance Systems & Automation
+    company: People Integra, deployed at Solar Turbines (a Caterpillar company)
+    location: San Diego, CA
+    dates: Jul 2025 - present
+    highlights:
+      - Built a trial balance reconciliation agent for the US finance company (34 accounts pulled into Snowflake; AP, Tax, AR, Bank, Integration and accrual accounts) that surfaces mismatches during month-end close.
+      - Redesigned the Infor LN invoicing dataflow from order management through XML to customer systems, cutting invoice recognition time 88% (120 days to 14).
+      - Led the StreamServe to IRD invoicing migration across 24 templates, six order vehicles and 112 finance companies, and onboarded the Sidetrade AR platform.
+      - Drove the Concur T&E and Purchasing Card rollout across the USA and Canada, replacing STARS XM; owned process flows, requirements, UAT and deployment support.
+      - Automated 1099 NEC/MISC preparation from Baan 5c, Infor LN and Coupa, taking about a month of work down to minutes.
+      - Designing the Weekly Cost Collection System, tracking employee hours against project budgets for managers and leadership.
+      - Built Solar XML Pro T350, a validation tool for schema, financial fields and cross-template consistency, saving about 12 hours per release.
+      - Wrote functional specs and acceptance criteria and ran 160+ edge-case test scenarios across ERP-to-XML integrations; coordinated Finance, Treasury, SOX audit, vendors and developers through go-live.
+  - title: Product Strategy Intern
+    company: Hyperspace
+    location: Remote
+    dates: Jul 2024 - Sep 2024
+    highlights:
+      - Built Tableau geospatial dashboards on NielsenIQ footfall data to recommend dark store placement, lifting D2C ad budget efficiency about 30%.
+      - Wrote user stories, managed the sprint backlog and ran QA in Jira for an e-commerce analytics platform.
+  - title: Senior Program Associate, Technology & Product
+    company: WE HUB Foundation, Government of Telangana
+    location: Hyderabad, India
+    dates: Nov 2019 - Sep 2022
+    highlights:
+      - Led development of WE Bridge, a government platform used by 2,000+ businesses weekly (architecture decisions, vendor evaluation, UX workflows, feature delivery).
+      - Directed Asthra, a CRM for startup investment tracking; designed the data schema and reporting that improved efficiency 40% and guided $1.5M+ in funding.
+
+education:
+  - MBA, Management Sciences, University of California, Riverside, Jun 2025 (Dean's Scholar, GPA 3.56)
+  - B.Tech, Chemical Engineering, Osmania University, Sep 2020
+
+certifications:
+  - Certified Scrum Product Owner, Scrum Alliance, 2025
+  - Tableau Data Analyst, Udemy, 2023
+  - Qlik Sense Business Analyst, Udemy, 2026
+  - Product Management, Indian School of Business, 2022

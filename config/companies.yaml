@@ -1,0 +1,96 @@
+# Company career boards to watch, grouped by the applicant tracking system they use.
+# Find a slug from the company's careers URL, e.g. boards.greenhouse.io/<slug>, jobs.ashbyhq.com/<slug>, jobs.lever.co/<slug>.
+
+greenhouse:
+  - {slug: adyen, name: "Adyen"}
+  - {slug: affirm, name: "Affirm"}
+  - {slug: airbnb, name: "Airbnb"}
+  - {slug: airtable, name: "Airtable"}
+  - {slug: anaplan, name: "Anaplan"}
+  - {slug: anthropic, name: "Anthropic"}
+  - {slug: asana, name: "Asana"}
+  - {slug: betterment, name: "Betterment"}
+  - {slug: billcom, name: "Bill.com"}
+  - {slug: brex, name: "Brex"}
+  - {slug: carta, name: "Carta"}
+  - {slug: chime, name: "Chime"}
+  - {slug: cloudflare, name: "Cloudflare"}
+  - {slug: coinbase, name: "Coinbase"}
+  - {slug: coreweave, name: "CoreWeave"}
+  - {slug: databricks, name: "Databricks"}
+  - {slug: datadog, name: "Datadog"}
+  - {slug: discord, name: "Discord"}
+  - {slug: dropbox, name: "Dropbox"}
+  - {slug: duolingo, name: "Duolingo"}
+  - {slug: elastic, name: "Elastic"}
+  - {slug: figma, name: "Figma"}
+  - {slug: flexport, name: "Flexport"}
+  - {slug: gemini, name: "Gemini"}
+  - {slug: gitlab, name: "GitLab"}
+  - {slug: gusto, name: "Gusto"}
+  - {slug: instacart, name: "Instacart"}
+  - {slug: justworks, name: "Justworks"}
+  - {slug: lattice, name: "Lattice"}
+  - {slug: lyft, name: "Lyft"}
+  - {slug: mercury, name: "Mercury"}
+  - {slug: mixpanel, name: "Mixpanel"}
+  - {slug: mongodb, name: "MongoDB"}
+  - {slug: newrelic, name: "New Relic"}
+  - {slug: okta, name: "Okta"}
+  - {slug: oscar, name: "Oscar"}
+  - {slug: pagerduty, name: "PagerDuty"}
+  - {slug: payoneer, name: "Payoneer"}
+  - {slug: pinterest, name: "Pinterest"}
+  - {slug: reddit, name: "Reddit"}
+  - {slug: robinhood, name: "Robinhood"}
+  - {slug: samsara, name: "Samsara"}
+  - {slug: scaleai, name: "Scale AI"}
+  - {slug: smartsheet, name: "Smartsheet"}
+  - {slug: sofi, name: "SoFi"}
+  - {slug: squarespace, name: "Squarespace"}
+  - {slug: stripe, name: "Stripe"}
+  - {slug: toast, name: "Toast"}
+  - {slug: twilio, name: "Twilio"}
+  - {slug: vercel, name: "Vercel"}
+  - {slug: verkada, name: "Verkada"}
+  - {slug: wise, name: "Wise"}
+  - {slug: zuora, name: "Zuora"}
+
+ashby:
+  - {slug: amplitude, name: "Amplitude"}
+  - {slug: baseten, name: "Baseten"}
+  - {slug: benchling, name: "Benchling"}
+  - {slug: character, name: "Character.AI"}
+  - {slug: circle, name: "Circle"}
+  - {slug: clickup, name: "ClickUp"}
+  - {slug: cohere, name: "Cohere"}
+  - {slug: crusoe, name: "Crusoe"}
+  - {slug: decagon, name: "Decagon"}
+  - {slug: harvey, name: "Harvey"}
+  - {slug: lambda, name: "Lambda"}
+  - {slug: linear, name: "Linear"}
+  - {slug: miro, name: "Miro"}
+  - {slug: modal, name: "Modal"}
+  - {slug: nerdwallet, name: "NerdWallet"}
+  - {slug: notion, name: "Notion"}
+  - {slug: nubank, name: "Nubank"}
+  - {slug: openai, name: "OpenAI"}
+  - {slug: perplexity, name: "Perplexity"}
+  - {slug: plaid, name: "Plaid"}
+  - {slug: ramp, name: "Ramp"}
+  - {slug: rho, name: "Rho"}
+  - {slug: runway, name: "Runway"}
+  - {slug: sentry, name: "Sentry"}
+  - {slug: sierra, name: "Sierra"}
+  - {slug: snowflake, name: "Snowflake"}
+  - {slug: webflow, name: "Webflow"}
+  - {slug: writer, name: "Writer"}
+  - {slug: zapier, name: "Zapier"}
+
+lever:
+  - {slug: coupa, name: "Coupa"}
+  - {slug: outreach, name: "Outreach"}
+  - {slug: ro, name: "Ro"}
+  - {slug: spotify, name: "Spotify"}
+  - {slug: veeva, name: "Veeva"}
+  - {slug: wealthfront, name: "Wealthfront"}
