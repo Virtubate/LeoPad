@@ -1,6 +1,6 @@
-# jobpilot
+# LeoPad
 
-Finds open roles on company career boards and ranks them against a candidate profile. This is the first piece of a job-application assistant: later stages will tailor resumes, submit applications, track replies and prepare for interviews.
+LeoPad is a job-application assistant. It finds open roles on company career boards and ranks them against a candidate profile; later stages will tailor resumes, submit applications, track replies and prepare candidates for interviews. See [docs/architecture.md](docs/architecture.md) for how the pieces fit together.
 
 ## What it does today
 
@@ -14,9 +14,9 @@ Finds open roles on company career boards and ranks them against a candidate pro
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/jobpilot run --profile profiles/rahul.yaml      # fetch, then rank
-.venv/bin/jobpilot fetch                                    # only download jobs into data/jobs.db
-.venv/bin/jobpilot rank --profile profiles/rahul.yaml --top 50
+.venv/bin/leopad run --profile profiles/rahul.yaml      # fetch, then rank
+.venv/bin/leopad fetch                                    # only download jobs into data/jobs.db
+.venv/bin/leopad rank --profile profiles/rahul.yaml --top 50
 .venv/bin/pytest
 ```
 

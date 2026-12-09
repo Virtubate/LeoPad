@@ -1,4 +1,4 @@
-from jobpilot.sources import parse_ashby, parse_greenhouse, parse_lever
+from leopad.sources import parse_ashby, parse_greenhouse, parse_lever
 
 
 def test_parse_greenhouse_unescapes_content():

@@ -1,9 +1,9 @@
 from datetime import datetime, timezone
 
-from jobpilot.cli import load_companies
-from jobpilot.models import Job
-from jobpilot.profile import load_profile
-from jobpilot.store import Store
+from leopad.cli import load_companies
+from leopad.models import Job
+from leopad.profile import load_profile
+from leopad.store import Store
 
 
 def _job(job_id: str) -> Job:

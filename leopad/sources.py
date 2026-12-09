@@ -9,7 +9,7 @@ from .text import html_to_text, parse_datetime
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = "jobpilot/0.1 (+job search assistant)"
+USER_AGENT = "leopad/0.1 (+job search assistant)"
 
 
 def fetch_json(url: str, *, retries: int = 3, timeout: float = 20.0):

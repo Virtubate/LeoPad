@@ -2,11 +2,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from jobpilot.match import is_us_location, rank, required_years, score_job, title_score
-from jobpilot.models import Job
-from jobpilot.profile import Profile
-from jobpilot.sponsorship import SponsorHistory, description_signal
-from jobpilot.text import contains_term, normalize
+from leopad.match import is_us_location, rank, required_years, score_job, title_score
+from leopad.models import Job
+from leopad.profile import Profile
+from leopad.sponsorship import SponsorHistory, description_signal
+from leopad.text import contains_term, normalize
 
 NOW = datetime(2026, 12, 9, tzinfo=timezone.utc)
 

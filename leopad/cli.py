@@ -15,7 +15,7 @@ from .sources import SOURCES, fetch_company
 from .sponsorship import SponsorHistory
 from .store import Store
 
-log = logging.getLogger("jobpilot")
+log = logging.getLogger("leopad")
 
 
 def load_companies(path: str | Path) -> list[tuple[str, str, str]]:
@@ -67,7 +67,7 @@ def cmd_rank(args, new_keys: set[str] | None = None) -> None:
     since = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
     jobs = Store(args.db).active_jobs(seen_since=since)
     if not jobs:
-        raise SystemExit("No jobs in the database yet. Run `jobpilot fetch` first.")
+        raise SystemExit("No jobs in the database yet. Run `leopad fetch` first.")
     result = rank(jobs, profile, history)
 
     out = Path(args.out)
@@ -87,7 +87,7 @@ def cmd_run(args) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="jobpilot", description="Find and rank jobs for a candidate profile.")
+    parser = argparse.ArgumentParser(prog="leopad", description="Find and rank jobs for a candidate profile.")
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
