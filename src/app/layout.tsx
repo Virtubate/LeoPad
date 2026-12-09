@@ -29,6 +29,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Link href="/dashboard" className="btn-ghost">Matches</Link>
                 <Link href="/applications" className="btn-ghost">Applications</Link>
                 <Link href="/profile" className="btn-ghost">Profile</Link>
+                <Link href="/application-profile" className="btn-ghost">Answers</Link>
                 <SignOutButton />
               </nav>
             )}

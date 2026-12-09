@@ -17,7 +17,7 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 
 | Path | Purpose |
 |---|---|
-| `src/app/` | Pages (`/`, `/profile`, `/dashboard`, `/applications`, `/tailor/[key]`) and API routes under `src/app/api/`. |
+| `src/app/` | Pages (`/`, `/profile`, `/application-profile`, `/dashboard`, `/applications`, `/tailor/[key]`) and API routes under `src/app/api/`. |
 | `src/components/` | Client components: sign-in form, profile form, match list, applications table, tailored resume view. |
 | `src/lib/sources.ts` | One parser per applicant tracking system (Greenhouse, Lever, Ashby), all producing `Job`. |
 | `src/lib/data/boards.ts` | The company career boards LeoPad watches. |
@@ -27,6 +27,8 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 | `src/lib/matches.ts` | Scores the shared jobs for one user and stores the result; recomputes when jobs or the profile change. |
 | `src/lib/applications.ts` | Application statuses and repost detection. |
 | `src/lib/tailor.ts` | Tailoring prompt, OpenRouter call, reply validation, and the check for numbers that aren't in the resume. |
+| `src/lib/application-profile.ts`, `answers.ts` | The application answers every portal asks for, the check that they're complete, and the rules that map a form's question onto them. |
+| `src/lib/application-store.ts`, `crypto.ts` | Stores application answers encrypted (AES-256-GCM, `LEOPAD_ENCRYPTION_KEY`) and the bank of questions forms asked that the answers didn't cover. |
 | `src/lib/resume.ts` | PDF text extraction and skill suggestions from a resume. |
 | `src/lib/auth.ts`, `password.ts`, `http.ts` | Accounts, sessions, and the CSRF and sign-in checks every API route runs. |
 | `src/lib/db.ts` | The only database module: Postgres when `DATABASE_URL` is set, a local PGlite folder otherwise. |
@@ -40,6 +42,8 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 - `boards`, `jobs`: shared by all users. A board is refreshed when it is more than 6 hours old; refreshes are driven by signed-in users' dashboards, ten boards per request.
 - `matches`, `match_runs`: each user's top 1,000 scored jobs and when they were computed.
 - `applications`: one row per user and job, with status `saved`, `applied`, `interviewing`, `offer`, `rejected` or `skipped`.
+- `application_profiles`: one per user, the application answers as encrypted JSON, plus whether they are complete.
+- `application_questions`: questions a form asked that the answers didn't cover, with the user's answer once given, keyed so the same question matches across companies.
 - `tailored_documents`: every generated resume and cover letter (JSON), per user, job and focus role, kept as versions.
 
 ## Duplicate protection
@@ -53,6 +57,10 @@ Sign-up needs the `INVITE_CODE` secret once deployed (any code works locally). E
 ## Candidate profile rules
 
 The profile is the single source of truth about a candidate. Every generated resume, cover letter and form answer must trace back to it. Tailoring may reorder, shorten and reword, but never add employers, titles, numbers or skills the profile doesn't contain.
+
+## Application answers
+
+Before LeoPad applies for anyone, they fill in `/application-profile`: contact details, links, work authorization and sponsorship, preferences, background, the common yes/no questions, and the voluntary EEO questions ("I don't wish to answer" by default). `resolveAnswer` maps each form question onto those answers, then onto the user's saved answers to earlier unknown questions, and otherwise returns null; auto-apply then skips the job and records the question for the user rather than guessing. Production refuses to save answers until `LEOPAD_ENCRYPTION_KEY` (32+ characters) is set.
 
 ## Tailoring
 

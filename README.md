@@ -18,6 +18,7 @@ Locally any invite code works and the database is a PGlite folder, so no setup i
 
 - `cursor-app.json` asks the host for a Postgres database, which arrives as `DATABASE_URL`. `npm run build` applies `migrations/` after the Next.js build.
 - Set the `INVITE_CODE` secret; sign-ups are closed without it.
+- Set `LEOPAD_ENCRYPTION_KEY` to a random string of 32 or more characters; application answers are encrypted with it and can't be saved without it. Don't change it later, or saved answers become unreadable.
 - Set `OPENROUTER_API_KEY` for resume tailoring, and optionally `OPENROUTER_MODEL` (default `x-ai/grok-4.7`).
 
 ## Adding companies
