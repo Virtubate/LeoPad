@@ -41,3 +41,9 @@ body {
 @utility hint {
   @apply mt-1 text-xs text-slate-500;
 }
+
+@media print {
+  body {
+    background: white;
+  }
+}

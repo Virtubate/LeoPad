@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { postJson, safeUrl } from "@/lib/client";
 import type { MatchView } from "@/lib/matches";
@@ -166,6 +167,9 @@ export function MatchList({ matches, needsSponsorship }: { matches: MatchView[];
                 ) : (
                   <button className="btn-secondary" onClick={() => setStatus(m, "applied")}>Mark applied</button>
                 )}
+                <Link href={`/tailor/${encodeURIComponent(m.key)}`} className="btn-secondary">
+                  Tailor resume
+                </Link>
                 <div className="flex gap-2">
                   <button
                     className="btn-ghost flex-1 px-2"

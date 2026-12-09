@@ -1,6 +1,6 @@
 # LeoPad
 
-LeoPad is a job-search platform. Each user uploads a resume and sets the roles they want; LeoPad watches the career pages of 88 companies, scores every opening against that profile, and tracks applications so nobody applies to the same role twice. Later stages will tailor resumes, submit applications and read replies. See [docs/architecture.md](docs/architecture.md).
+LeoPad is a job-search platform. Each user uploads a resume and sets the roles they want; LeoPad watches the career pages of 88 companies, scores every opening against that profile, and tracks applications so nobody applies to the same role twice. It also rewrites the resume and cover letter for a chosen role and posting. Later stages will submit applications and read replies. See [docs/architecture.md](docs/architecture.md).
 
 ## Run locally
 
@@ -18,6 +18,7 @@ Locally any invite code works and the database is a PGlite folder, so no setup i
 
 - `cursor-app.json` asks the host for a Postgres database, which arrives as `DATABASE_URL`. `npm run build` applies `migrations/` after the Next.js build.
 - Set the `INVITE_CODE` secret; sign-ups are closed without it.
+- Set `OPENROUTER_API_KEY` for resume tailoring, and optionally `OPENROUTER_MODEL` (default `x-ai/grok-4.7`).
 
 ## Adding companies
 

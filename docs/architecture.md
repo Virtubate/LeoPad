@@ -1,13 +1,13 @@
 # LeoPad architecture
 
-LeoPad is a multi-user web app (Next.js, Postgres). Each candidate's pipeline is: find jobs, rank them, tailor documents, apply, then track what comes back. Finding, ranking and manual application tracking are live; the rest is described here so new code lands in the right place.
+LeoPad is a multi-user web app (Next.js, Postgres). Each candidate's pipeline is: find jobs, rank them, tailor documents, apply, then track what comes back. Finding, ranking, resume tailoring and manual application tracking are live; the rest is described here so new code lands in the right place.
 
 ```
 company boards ──> refresh ──> jobs table (shared) ──> rank per user ──> matches table ──> dashboard
                                                                                 │
                                                      applications table <── mark applied / status
                                                                                 │
-                     tailor resume + cover letter                     [planned] │
+                     tailor resume + cover letter (/tailor/[key])               │
                      auto-apply                                       [planned] │
                      candidate inbox ──> reply tracker ─────────────────────────┘  [planned]
                      interview prep                                   [planned]
@@ -17,8 +17,8 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 
 | Path | Purpose |
 |---|---|
-| `src/app/` | Pages (`/`, `/profile`, `/dashboard`, `/applications`) and API routes under `src/app/api/`. |
-| `src/components/` | Client components: sign-in form, profile form, match list, applications table. |
+| `src/app/` | Pages (`/`, `/profile`, `/dashboard`, `/applications`, `/tailor/[key]`) and API routes under `src/app/api/`. |
+| `src/components/` | Client components: sign-in form, profile form, match list, applications table, tailored resume view. |
 | `src/lib/sources.ts` | One parser per applicant tracking system (Greenhouse, Lever, Ashby), all producing `Job`. |
 | `src/lib/data/boards.ts` | The company career boards LeoPad watches. |
 | `src/lib/match.ts` | Pure matching logic: filters (title, US location), scoring (title, skills, seniority, freshness) and merging one role posted in several cities. |
@@ -26,6 +26,7 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 | `src/lib/jobs.ts` | Refreshes stale boards in small batches under a database lock, and closes jobs that disappear from a board. |
 | `src/lib/matches.ts` | Scores the shared jobs for one user and stores the result; recomputes when jobs or the profile change. |
 | `src/lib/applications.ts` | Application statuses and repost detection. |
+| `src/lib/tailor.ts` | Tailoring prompt, OpenRouter call, reply validation, and the check for numbers that aren't in the resume. |
 | `src/lib/resume.ts` | PDF text extraction and skill suggestions from a resume. |
 | `src/lib/auth.ts`, `password.ts`, `http.ts` | Accounts, sessions, and the CSRF and sign-in checks every API route runs. |
 | `src/lib/db.ts` | The only database module: Postgres when `DATABASE_URL` is set, a local PGlite folder otherwise. |
@@ -39,6 +40,7 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 - `boards`, `jobs`: shared by all users. A board is refreshed when it is more than 6 hours old; refreshes are driven by signed-in users' dashboards, ten boards per request.
 - `matches`, `match_runs`: each user's top 1,000 scored jobs and when they were computed.
 - `applications`: one row per user and job, with status `saved`, `applied`, `interviewing`, `offer`, `rejected` or `skipped`.
+- `tailored_documents`: every generated resume and cover letter (JSON), per user, job and focus role, kept as versions.
 
 ## Duplicate protection
 
@@ -52,11 +54,11 @@ Sign-up needs the `INVITE_CODE` secret once deployed (any code works locally). E
 
 The profile is the single source of truth about a candidate. Every generated resume, cover letter and form answer must trace back to it. Tailoring may reorder, shorten and reword, but never add employers, titles, numbers or skills the profile doesn't contain.
 
+## Tailoring
+
+From a match, "Tailor resume" opens `/tailor/[key]`. The user picks a focus role (one of their target titles or the posting's title) and LeoPad sends the resume text and the job description to OpenRouter (`OPENROUTER_API_KEY`, model `OPENROUTER_MODEL`, default `x-ai/grok-4.7`). The system prompt forbids adding employers, titles, dates, numbers, tools or certifications; the reply must be JSON, is validated and length-capped, and any number in it that doesn't appear in the resume is shown as a warning. Users get 25 generations a day. Without a key, development falls back to a sample that reorders the resume's own lines, and production returns an error. Results print to PDF through the browser's print dialog.
+
 ## Planned stages
-
-### Tailoring
-
-Per target role (for example Product Owner versus Finance Systems Analyst), generate a resume and cover letter from the profile and the job description with an LLM (`XAI_API_KEY`), shown for review before use.
 
 ### Candidate inbox
 
