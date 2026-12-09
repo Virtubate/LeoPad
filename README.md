@@ -1,36 +1,24 @@
 # LeoPad
 
-LeoPad is a job-application assistant. It finds open roles on company career boards and ranks them against a candidate profile; later stages will tailor resumes, submit applications, track replies and prepare candidates for interviews. See [docs/architecture.md](docs/architecture.md) for how the pieces fit together.
+LeoPad is a job-search platform. Each user uploads a resume and sets the roles they want; LeoPad watches the career pages of 88 companies, scores every opening against that profile, and tracks applications so nobody applies to the same role twice. Later stages will tailor resumes, submit applications and read replies. See [docs/architecture.md](docs/architecture.md).
 
-## What it does today
-
-- Pulls every open job from the public Greenhouse, Lever and Ashby boards listed in `config/companies.yaml` (88 companies, about 15,000 jobs).
-- Filters out roles outside the US, titles the candidate excluded, and postings that say they won't sponsor a visa (when the profile needs sponsorship).
-- Scores each remaining job out of 100: title fit (40), skill overlap with the profile (45) and seniority fit (15). Stale postings, titles above the candidate's level and roles asking for far more years of experience are ranked lower.
-- Merges the same role posted in several cities, and marks jobs that are new since the last fetch.
-- Writes a Markdown and CSV report to `reports/`.
-
-## Usage
+## Run locally
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/leopad run --profile profiles/rahul.yaml      # fetch, then rank
-.venv/bin/leopad fetch                                    # only download jobs into data/jobs.db
-.venv/bin/leopad rank --profile profiles/rahul.yaml --top 50
-.venv/bin/pytest
+npm install
+npm run dev        # http://localhost:3000, data kept in .pglite/
+npm test           # unit tests
+npm run typecheck
+npm run lint
 ```
 
-## Configuration
+Locally any invite code works and the database is a PGlite folder, so no setup is needed. Sign up, upload a PDF resume, save the profile, and the dashboard collects jobs on first load (about 10 seconds).
 
-- `profiles/<name>.yaml` is the candidate's master profile: target titles, excluded title words, skills, years of experience, sponsorship needs, and the full work history that resume tailoring will draw from.
-- `config/companies.yaml` lists the boards to watch. Add a company by taking the slug from its careers URL (`boards.greenhouse.io/<slug>`, `jobs.ashbyhq.com/<slug>`, `jobs.lever.co/<slug>`).
-- `data/h1b_sponsors.csv` (optional) is a CSV with `employer,approvals` columns, for example built from the USCIS H-1B Employer Data Hub export. When present, the report shows each company's approval count and marks postings that don't mention sponsorship as "likely".
+## Deployment
 
-## Roadmap
+- `cursor-app.json` asks the host for a Postgres database, which arrives as `DATABASE_URL`. `npm run build` applies `migrations/` after the Next.js build.
+- Set the `INVITE_CODE` secret; sign-ups are closed without it.
 
-1. H-1B sponsor history import from USCIS data.
-2. Resume and cover letter tailoring per job, using only facts from the profile.
-3. Auto-submit on Greenhouse, Lever and Ashby forms, with review before submit.
-4. Reply tracking from a job-search inbox, with notifications.
-5. Web app, onboarding and billing.
-6. Interview prep briefs.
+## Adding companies
+
+Add an entry to `src/lib/data/boards.ts` with the slug from the company's careers URL: `boards.greenhouse.io/<slug>`, `jobs.ashbyhq.com/<slug>` or `jobs.lever.co/<slug>`.

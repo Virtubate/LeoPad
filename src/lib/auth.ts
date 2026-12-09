@@ -1,0 +1,108 @@
+import "server-only";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { sql } from "./db";
+import { hashPassword, verifyPassword } from "./password";
+
+const SESSION_COOKIE = "leopad_session";
+const SESSION_DAYS = 30;
+const MAX_FAILED_LOGINS = 8;
+const LOCKOUT_MINUTES = 15;
+
+export interface User {
+  id: string;
+  email: string;
+}
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+async function startSession(userId: string): Promise<void> {
+  const token = randomBytes(32).toString("base64url");
+  const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+  await sql("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)", [
+    hashToken(token),
+    userId,
+    expires,
+  ]);
+  (await cookies()).set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    expires,
+  });
+}
+
+/** Sign-ups need the invite code once deployed; local development accepts any code. */
+export function inviteCodeAccepted(code: unknown): boolean {
+  const expected = process.env.INVITE_CODE?.trim();
+  if (!expected) return process.env.NODE_ENV !== "production";
+  return typeof code === "string" && code.trim() === expected;
+}
+
+export async function signUp(email: string, password: string): Promise<{ error?: string }> {
+  const normalized = email.trim().toLowerCase();
+  const existing = await sql("select 1 from users where email = $1", [normalized]);
+  if (existing.length) return { error: "An account with that email already exists. Sign in instead." };
+  const id = randomUUID();
+  await sql("insert into users (id, email, password_hash) values ($1, $2, $3)", [
+    id,
+    normalized,
+    await hashPassword(password),
+  ]);
+  await startSession(id);
+  return {};
+}
+
+export async function signIn(email: string, password: string): Promise<{ error?: string }> {
+  const normalized = email.trim().toLowerCase();
+  const [user] = await sql<{ id: string; password_hash: string; locked_until: Date | null }>(
+    "select id, password_hash, locked_until from users where email = $1",
+    [normalized],
+  );
+  const generic = { error: "That email and password don't match." };
+  if (!user) return generic;
+  if (user.locked_until && new Date(user.locked_until) > new Date()) {
+    return { error: `Too many attempts. Try again in ${LOCKOUT_MINUTES} minutes.` };
+  }
+  if (!(await verifyPassword(password, user.password_hash))) {
+    await sql(
+      `update users set failed_logins = failed_logins + 1,
+         locked_until = case when failed_logins + 1 >= $2 then now() + make_interval(mins => $3) else locked_until end
+       where id = $1`,
+      [user.id, MAX_FAILED_LOGINS, LOCKOUT_MINUTES],
+    );
+    return generic;
+  }
+  await sql("update users set failed_logins = 0, locked_until = null where id = $1", [user.id]);
+  await startSession(user.id);
+  return {};
+}
+
+export async function signOut(): Promise<void> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (token) await sql("delete from sessions where token_hash = $1", [hashToken(token)]);
+  store.delete(SESSION_COOKIE);
+}
+
+export async function currentUser(): Promise<User | null> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const [row] = await sql<User>(
+    `select u.id, u.email from sessions s join users u on u.id = s.user_id
+     where s.token_hash = $1 and s.expires_at > now()`,
+    [hashToken(token)],
+  );
+  return row ?? null;
+}
+
+/** For pages: sends signed-out visitors to the sign-in page. */
+export async function requireUser(): Promise<User> {
+  const user = await currentUser();
+  if (!user) redirect("/");
+  return user;
+}
