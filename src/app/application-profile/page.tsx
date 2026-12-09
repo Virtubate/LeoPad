@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { EMPTY_APPLICATION_PROFILE, type ApplicationProfile } from "@/lib/application-profile";
 import { getApplicationProfile, listQuestions } from "@/lib/application-store";
-import { encryptionReady } from "@/lib/crypto";
+import { encryptionProblem } from "@/lib/crypto";
 import { getProfile } from "@/lib/profiles-store";
 import { ApplicationProfileForm } from "@/components/ApplicationProfileForm";
 
@@ -22,7 +22,8 @@ function prefill(search: Awaited<ReturnType<typeof getProfile>>): ApplicationPro
 
 export default async function ApplicationProfilePage() {
   const user = await requireUser();
-  const ready = encryptionReady();
+  const problem = encryptionProblem();
+  const ready = problem === null;
   const [saved, questions] = await Promise.all([
     ready ? getApplicationProfile(user.id) : null,
     listQuestions(user.id),
@@ -38,7 +39,7 @@ export default async function ApplicationProfilePage() {
       </p>
       {!ready && (
         <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          Saving answers isn&apos;t set up on this server yet, because the encryption key is missing.
+          Saving answers isn&apos;t set up on this server yet. {problem}
         </p>
       )}
       <ApplicationProfileForm initial={initial} isNew={!saved} questions={questions} />

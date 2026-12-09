@@ -71,7 +71,7 @@ Keyword ranking (title, skills, seniority) narrows 15,000 jobs to a few hundred.
 
 ## Application answers
 
-Before LeoPad applies for anyone, they fill in `/application-profile`: contact details, links, work authorization and sponsorship, preferences, background, the common yes/no questions, and the voluntary EEO questions ("I don't wish to answer" by default). `resolveAnswer` maps each form question onto those answers, then onto the user's saved answers to earlier unknown questions, and otherwise returns null; auto-apply then skips the job and records the question for the user rather than guessing. Production refuses to save answers until `LEOPAD_ENCRYPTION_KEY` (32+ characters) is set.
+Before LeoPad applies for anyone, they fill in `/application-profile`: contact details, links, work authorization and sponsorship, preferences, background, the common yes/no questions, and the voluntary EEO questions ("I don't wish to answer" by default). `resolveAnswer` maps each form question onto those answers, then onto the user's saved answers to earlier unknown questions, and otherwise returns null; auto-apply then skips the job and records the question for the user rather than guessing. Production refuses to save answers until `LEOPAD_ENCRYPTION_KEY` (8+ characters, stretched with scrypt) is set.
 
 ## Tailoring
 
