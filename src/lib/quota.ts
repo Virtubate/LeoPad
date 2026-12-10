@@ -1,7 +1,7 @@
 import "server-only";
 import { sql } from "./db";
 
-export const LIMITS = { tailor: 25, fit: 120 } as const;
+export const LIMITS = { tailor: 25, fit: 120, browser: 40 } as const;
 export type QuotaKind = keyof typeof LIMITS;
 
 /**

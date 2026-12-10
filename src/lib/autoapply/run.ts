@@ -9,6 +9,7 @@ import { waitForCode } from "../inbox";
 import { acquireLock, releaseLock } from "../locks";
 import { roleKey } from "../match";
 import { getProfile } from "../profiles-store";
+import { LIMITS, reserve } from "../quota";
 import { renderResumePdf } from "../resume-pdf";
 import { tailorForJob } from "../tailoring";
 import { applyGreenhouse, greenhouseIds, precheckGreenhouse, type FillResult } from "./greenhouse";
@@ -119,7 +120,13 @@ export async function applyToJob(userId: string, jobKey: string, mode: Mode): Pr
     const resume = await resumeFor(userId, job, profile.documents.tailorResume, focusRole);
     if (!resume) return skip("Upload your resume again on the Profile page so LeoPad has the PDF.");
 
-    const remote = await openBrowser();
+    if (!(await reserve(userId, "browser"))) return skip(`LeoPad has opened ${LIMITS.browser} application forms for you today. Try again tomorrow.`);
+    const remote = await openBrowser().catch((e: unknown) => e as Error);
+    if (remote instanceof Error) {
+      const reason = `Couldn't start the browser: ${remote.message.slice(0, 200)}`;
+      const id = await saveAttempt(userId, jobKey, mode, { id: null, status: "failed", reason });
+      return { id, status: "failed", reason };
+    }
     let result: FillResult;
     try {
       const context = remote.browser.contexts()[0] ?? (await remote.browser.newContext());
