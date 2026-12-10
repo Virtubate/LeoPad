@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { EMPTY_APPLICATION_PROFILE } from "@/lib/application-profile";
+import { conflictReason, workModeOf } from "@/lib/autoapply/rules";
+import { greenhouseIds } from "@/lib/autoapply/greenhouse";
+import { classifyEmail, extractCode, matchApplication } from "@/lib/email-classify";
+import { renderResumePdf } from "@/lib/resume-pdf";
+
+describe("classifyEmail", () => {
+  it("recognizes the replies a candidate gets", () => {
+    expect(classifyEmail("Thank you for applying to Verkada", "We have received your application.")).toBe("confirmation");
+    expect(classifyEmail("Your application", "Unfortunately, we have decided to move forward with other candidates.")).toBe("rejection");
+    expect(classifyEmail("Next steps", "We'd love to schedule a call with the hiring manager.")).toBe("interview");
+    expect(classifyEmail("Security code for your application", "Copy and paste this code: 8XkP2qLm")).toBe("verification_code");
+    expect(classifyEmail("Weekly newsletter", "Here is what's new this week.")).toBe("other");
+  });
+
+  it("reads a Greenhouse security code", () => {
+    expect(extractCode("Security code for your application to Verkada", "Copy and paste this code into the security code field on your application: 8XkP2qLm")).toBe("8XkP2qLm");
+  });
+});
+
+describe("matchApplication", () => {
+  const known = [
+    { jobKey: "greenhouse:verkada:1", company: "Verkada" },
+    { jobKey: "greenhouse:databricks:2", company: "Databricks" },
+  ];
+  it("ties a reply to the company that sent it", () => {
+    const email = { fromAddress: "no-reply@verkada.com", fromName: "Verkada Recruiting", subject: "Your application", body: "" };
+    expect(matchApplication(email, known)).toBe("greenhouse:verkada:1");
+  });
+  it("returns null when nothing matches", () => {
+    const email = { fromAddress: "hello@example.com", fromName: "Example", subject: "Hi", body: "" };
+    expect(matchApplication(email, known)).toBeNull();
+  });
+});
+
+describe("conflictReason", () => {
+  const profile = structuredClone(EMPTY_APPLICATION_PROFILE);
+  profile.contact.city = "San Diego";
+  profile.workAuth.sponsorshipNow = "yes";
+  profile.preferences.workModes = ["Remote", "Hybrid"];
+  profile.preferences.relocate = "yes";
+
+  it("skips jobs that won't sponsor a visa holder", () => {
+    const job = { remote: true, location: "Remote", description: "We are unable to sponsor visas for this role." };
+    expect(conflictReason(job, profile, true)).toMatch(/sponsor/);
+  });
+  it("skips on-site jobs when the candidate only takes remote or hybrid", () => {
+    const job = { remote: false, location: "San Mateo, CA", description: "This role is on-site in our office 5 days a week." };
+    expect(workModeOf(job)).toBe("On-site");
+    expect(conflictReason(job, profile, true)).toMatch(/on-site/);
+  });
+  it("lets a matching job through", () => {
+    const job = { remote: true, location: "Remote - US", description: "Build business systems." };
+    expect(conflictReason(job, profile, true)).toBeNull();
+  });
+});
+
+describe("auto-apply helpers", () => {
+  it("parses Greenhouse job keys", () => {
+    expect(greenhouseIds("greenhouse:verkada:5116424007")).toEqual({ board: "verkada", id: "5116424007" });
+    expect(greenhouseIds("lever:acme:1")).toBeNull();
+  });
+
+  it("renders a tailored resume as a PDF", async () => {
+    const pdf = await renderResumePdf("Rahul M", {
+      headline: "Business Systems Analyst", contact: "San Diego, CA", summary: "Analyst with ERP experience — “quoted”.",
+      skills: ["SQL", "NetSuite"], experience: [{ title: "Analyst", company: "Acme", location: "San Diego", dates: "2021–2024", bullets: ["Did things ✓"] }],
+      education: ["MS, Information Systems"], certifications: [], coverLetter: "", changes: [],
+    });
+    expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
+  });
+});

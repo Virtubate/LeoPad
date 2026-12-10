@@ -33,11 +33,11 @@ export async function setAiConsent(userId: string, enabled: boolean): Promise<vo
   );
 }
 
-export async function saveResumeText(userId: string, text: string): Promise<void> {
+export async function saveResumeText(userId: string, text: string, pdf: Uint8Array): Promise<void> {
   await sql(
-    `insert into profiles (user_id, data, resume_text, updated_at) values ($1, $2, $3, now())
-     on conflict (user_id) do update set resume_text = excluded.resume_text`,
-    [userId, JSON.stringify(EMPTY_PROFILE), text],
+    `insert into profiles (user_id, data, resume_text, resume_pdf, updated_at) values ($1, $2, $3, $4, now())
+     on conflict (user_id) do update set resume_text = excluded.resume_text, resume_pdf = excluded.resume_pdf`,
+    [userId, JSON.stringify(EMPTY_PROFILE), text, Buffer.from(pdf)],
   );
   // Reviews compare jobs with the old resume, so they are redone against the new one.
   await sql("delete from job_fits where user_id = $1", [userId]);

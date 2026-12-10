@@ -4,6 +4,10 @@ import { getApplicationProfile, listQuestions } from "@/lib/application-store";
 import { encryptionProblem } from "@/lib/crypto";
 import { getProfile } from "@/lib/profiles-store";
 import { ApplicationProfileForm } from "@/components/ApplicationProfileForm";
+import { ApplicationEmail, AutoApplySettings } from "@/components/AutoApplySettings";
+import { getApplySettings } from "@/lib/autoapply/store";
+import { browserAvailable } from "@/lib/browser";
+import { getEmailAccount } from "@/lib/inbox";
 
 function prefill(search: Awaited<ReturnType<typeof getProfile>>): ApplicationProfile {
   const p = structuredClone(EMPTY_APPLICATION_PROFILE);
@@ -24,10 +28,17 @@ export default async function ApplicationProfilePage() {
   const user = await requireUser();
   const problem = encryptionProblem();
   const ready = problem === null;
-  const [saved, questions] = await Promise.all([
+  const [saved, questions, account, settings] = await Promise.all([
     ready ? getApplicationProfile(user.id) : null,
     listQuestions(user.id),
+    getEmailAccount(user.id),
+    getApplySettings(user.id),
   ]);
+  const applyBlocker = !browserAvailable()
+    ? "The browser service isn't set up on this server yet."
+    : !saved
+      ? "Save your answers first."
+      : null;
   const initial = saved ?? prefill(await getProfile(user.id));
   return (
     <div className="mx-auto max-w-3xl">
@@ -42,6 +53,10 @@ export default async function ApplicationProfilePage() {
           Saving answers isn&apos;t set up on this server yet. {problem}
         </p>
       )}
+      <div className="mt-6 space-y-6">
+        <AutoApplySettings initial={settings} ready={applyBlocker} />
+        {ready && <ApplicationEmail account={account} />}
+      </div>
       <ApplicationProfileForm initial={initial} isNew={!saved} questions={questions} />
     </div>
   );

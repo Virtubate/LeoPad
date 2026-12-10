@@ -1,6 +1,7 @@
 import "server-only";
 import { BOARDS } from "./data/boards";
 import { sql } from "./db";
+import { acquireLock, releaseLock } from "./locks";
 import { fetchBoard, type SourceName } from "./sources";
 import type { Job } from "./types";
 
@@ -9,20 +10,6 @@ const BOARDS_PER_BATCH = 10;
 const LOCK_SECONDS = 90;
 const UPSERT_CHUNK = 200;
 
-async function acquireLock(name: string, seconds: number): Promise<boolean> {
-  const rows = await sql(
-    `insert into locks (name, locked_until) values ($1, now() + make_interval(secs => $2))
-     on conflict (name) do update set locked_until = excluded.locked_until
-       where locks.locked_until < now()
-     returning name`,
-    [name, seconds],
-  );
-  return rows.length > 0;
-}
-
-async function releaseLock(name: string): Promise<void> {
-  await sql("update locks set locked_until = now() where name = $1", [name]);
-}
 
 async function syncBoards(): Promise<void> {
   await sql(

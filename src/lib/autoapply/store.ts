@@ -1,0 +1,72 @@
+import "server-only";
+import { sql } from "../db";
+
+export const VERDICTS = ["strong", "good"] as const;
+export const MAX_DAILY = 25;
+
+export interface ApplySettings {
+  enabled: boolean;
+  dailyLimit: number;
+  minVerdict: (typeof VERDICTS)[number];
+}
+
+export async function getApplySettings(userId: string): Promise<ApplySettings> {
+  const [row] = await sql<{ enabled: boolean; daily_limit: number; min_verdict: string }>(
+    "select enabled, daily_limit, min_verdict from apply_settings where user_id = $1",
+    [userId],
+  );
+  return {
+    enabled: row?.enabled ?? false,
+    dailyLimit: row?.daily_limit ?? 10,
+    minVerdict: row?.min_verdict === "strong" ? "strong" : "good",
+  };
+}
+
+export async function saveApplySettings(userId: string, s: ApplySettings): Promise<void> {
+  await sql(
+    `insert into apply_settings (user_id, enabled, daily_limit, min_verdict, updated_at) values ($1, $2, $3, $4, now())
+     on conflict (user_id) do update set enabled = excluded.enabled, daily_limit = excluded.daily_limit,
+       min_verdict = excluded.min_verdict, updated_at = now()`,
+    [userId, s.enabled, s.dailyLimit, s.minVerdict],
+  );
+}
+
+export interface AttemptView {
+  id: string;
+  jobKey: string;
+  title: string;
+  company: string;
+  url: string;
+  mode: string;
+  status: string;
+  reason: string;
+  answers: { label: string; value: string }[];
+  hasScreenshot: boolean;
+  createdAt: string;
+}
+
+export async function listAttempts(userId: string, limit = 40): Promise<AttemptView[]> {
+  const rows = await sql<{
+    id: string; job_key: string; title: string | null; company: string | null; url: string | null; mode: string; status: string;
+    reason: string; answers: { label: string; value: string }[] | null; has_screenshot: boolean; created_at: Date;
+  }>(
+    `select t.id, t.job_key, j.title, j.company, j.url, t.mode, t.status, t.reason, t.answers,
+            t.screenshot is not null as has_screenshot, t.created_at
+     from apply_attempts t left join jobs j on j.key = t.job_key
+     where t.user_id = $1 order by t.created_at desc limit $2`,
+    [userId, limit],
+  );
+  return rows.map((r) => ({
+    id: r.id, jobKey: r.job_key, title: r.title ?? r.job_key, company: r.company ?? "", url: r.url ?? "",
+    mode: r.mode, status: r.status, reason: r.reason, answers: r.answers ?? [], hasScreenshot: r.has_screenshot,
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
+}
+
+export async function attemptScreenshot(userId: string, id: string): Promise<Buffer | null> {
+  const [row] = await sql<{ screenshot: Buffer | null }>(
+    "select screenshot from apply_attempts where id = $1 and user_id = $2",
+    [id, userId],
+  );
+  return row?.screenshot ? Buffer.from(row.screenshot) : null;
+}

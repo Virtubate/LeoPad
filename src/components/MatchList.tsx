@@ -103,6 +103,23 @@ export function MatchList({ matches, needsSponsorship }: { matches: MatchView[];
     setMessage(result.error);
   }
 
+  const [applying, setApplying] = useState<string | null>(null);
+
+  async function autoApply(m: MatchView) {
+    if (!window.confirm(`LeoPad will fill and submit the application for ${m.title} at ${m.company} using your saved answers. Continue?`)) return;
+    setApplying(m.key);
+    setMessage(`Applying to ${m.title} at ${m.company}. This takes a minute or two…`);
+    const result = await postJson<{ status: string; reason: string }>("/api/apply/job", { jobKey: m.key, mode: "submit" });
+    setApplying(null);
+    if (!result.ok) return setMessage(result.error);
+    if (result.data.status === "submitted") {
+      setStatuses((s) => ({ ...s, [m.key]: "applied" }));
+      setMessage(`Applied to ${m.title} at ${m.company}. The screenshot is in your Applications.`);
+    } else {
+      setMessage(`Didn't apply to ${m.title} at ${m.company}: ${result.data.reason}`);
+    }
+  }
+
   const counts = {
     review: matches.filter((m) => !statuses[m.key] && !m.appliedToRepost).length,
     saved: matches.filter((m) => statuses[m.key] === "saved").length,
@@ -221,6 +238,11 @@ export function MatchList({ matches, needsSponsorship }: { matches: MatchView[];
                   <button className="btn-secondary" onClick={() => setStatus(m, "remove")}>Undo applied</button>
                 ) : (
                   <button className="btn-secondary" onClick={() => setStatus(m, "applied")}>Mark applied</button>
+                )}
+                {m.key.startsWith("greenhouse:") && status !== "applied" && (
+                  <button className="btn-secondary" disabled={applying !== null} onClick={() => autoApply(m)}>
+                    {applying === m.key ? "Applying…" : "Auto-apply"}
+                  </button>
                 )}
                 <Link href={`/tailor/${encodeURIComponent(m.key)}`} className="btn-secondary">
                   Tailor resume

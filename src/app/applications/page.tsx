@@ -1,6 +1,9 @@
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ApplicationsTable, type ApplicationRow } from "@/components/ApplicationsTable";
+import { ApplyActivity, InboxActivity } from "@/components/ApplyActivity";
+import { listAttempts } from "@/lib/autoapply/store";
+import { getEmailAccount, recentEmails } from "@/lib/inbox";
 
 export default async function ApplicationsPage() {
   const user = await requireUser();
@@ -15,6 +18,7 @@ export default async function ApplicationsPage() {
      order by coalesce(a.applied_at, a.updated_at) desc`,
     [user.id],
   );
+  const [attempts, account, emails] = await Promise.all([listAttempts(user.id), getEmailAccount(user.id), recentEmails(user.id)]);
   const applications: ApplicationRow[] = rows.map((r) => ({
     jobKey: r.job_key,
     company: r.company,
@@ -36,6 +40,8 @@ export default async function ApplicationsPage() {
         </p>
       </div>
       <ApplicationsTable initial={applications} />
+      <InboxActivity emails={emails} connected={account !== null} />
+      <ApplyActivity attempts={attempts} />
     </div>
   );
 }

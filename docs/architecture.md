@@ -77,12 +77,16 @@ Before LeoPad applies for anyone, they fill in `/application-profile`: contact d
 
 From a match, "Tailor resume" opens `/tailor/[key]`. The user picks a focus role (one of their target titles or the posting's title) and LeoPad sends the resume text and the job description to OpenRouter (`OPENROUTER_API_KEY`, model `OPENROUTER_MODEL`, default `x-ai/grok-4.7`). The system prompt forbids adding employers, titles, dates, numbers, tools or certifications; the reply must be JSON, is validated and length-capped, and any number in it that doesn't appear in the resume is shown as a warning. Users get 25 generations a day. Without a key, development falls back to a sample that reorders the resume's own lines, and production returns an error. Results print to PDF through the browser's print dialog.
 
+## Application inbox
+
+Each user connects a Gmail account made for applications, with a Gmail app password (stored encrypted like the answers). `src/lib/inbox.ts` reads it over IMAP: the first sync covers 14 days, later syncs continue from the last message id. `src/lib/email-classify.ts` sorts each email (security code, confirmation, interview, assessment, offer, rejection, other) and ties it to an application by company name in the sender, subject and body. Interviews and assessments move an application to interviewing, offers to offer and rejections to rejected; offer and rejected are never overwritten.
+
+## Auto-apply
+
+`src/lib/autoapply/run.ts` applies to one Greenhouse job at a time, per user lock. Before any browser opens it checks that the job is active, the answers are complete, the job isn't already applied to or a repost of an applied role, and the posting doesn't clash with the user's sponsorship needs or work arrangements (`rules.ts`). It then reads the job's questions from Greenhouse's public API; any required question the answers can't resolve goes on the Answers page and the job waits. The resume is a PDF of a fresh tailored version when "tailor my resume" is on, otherwise the original upload.
+
+`greenhouse.ts` opens the job's embed form in Browserbase (or local Chromium in development), fills text fields, picks combobox options with `resolveAnswer`, attaches the resume, and clicks Submit. If Greenhouse asks for an email security code, it waits up to two minutes for the code to reach the inbox. Every attempt is stored in `apply_attempts` with what was entered and a screenshot of the form; a confirmed submission marks the application applied. The scheduler (`/api/cron/run`) picks the user who waited longest and applies to their best good or strong fit, up to their daily limit.
+
 ## Planned stages
 
-### Candidate inbox
-
-Each candidate gets an application address on a LeoPad domain, used on every application. Mail arrives through an inbound email provider as webhooks. The reply tracker matches each message to an application, classifies it (confirmation, verification code, assessment, interview, rejection, offer), updates the application, and notifies the candidate. Verification codes are consumed by the apply stage for portals that require an account.
-
-### Apply
-
-Greenhouse, Lever and Ashby forms first, through a headless browser, with an optional review step before submit. Portals that need per-employer accounts (Workday, iCIMS, Taleo) come later. Work authorization and sponsorship answers always come straight from the profile.
+Lever and Ashby forms next, then portals that need per-employer accounts (Workday, iCIMS, Taleo), which will use the application inbox for sign-up verification. Notifications and interview prep after that.

@@ -25,6 +25,6 @@ export async function POST(request: Request) {
     return error(400, "LeoPad couldn't read that PDF. Try exporting it again.");
   }
   if (text.trim().length < 50) return error(400, "That PDF has no readable text. Scanned resumes aren't supported yet.");
-  await saveResumeText(auth.user.id, text);
+  await saveResumeText(auth.user.id, text, bytes);
   return Response.json({ suggestions: suggestFromResume(text) });
 }
