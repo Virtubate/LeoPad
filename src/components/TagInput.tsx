@@ -48,7 +48,7 @@ export function TagInput({
           placeholder={value.length ? "" : placeholder}
           onChange={(e) => (e.target.value.includes(",") ? add(e.target.value) : setDraft(e.target.value))}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && draft.trim()) {
               e.preventDefault();
               add(draft);
             } else if (e.key === "Backspace" && !draft && value.length) {

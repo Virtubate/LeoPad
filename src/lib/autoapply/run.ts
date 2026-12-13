@@ -119,9 +119,9 @@ export async function applyToJob(
     const [job] = await sql<JobRow>("select key, title, company, url, description, remote, location, active from jobs where key = $1", [jobKey]);
     if (!job || !job.active) return skip("The job is no longer listed.");
     const profile = await getApplicationProfile(userId);
-    if (!profile) return skip("Fill in your Answers page first.");
+    if (!profile) return skip("Fill in your Settings first.");
     const missing = missingAnswers(profile);
-    if (missing.length) return skip(`Your Answers page is missing: ${missing.join(", ")}.`);
+    if (missing.length) return skip(`Settings is missing: ${missing.join(", ")}.`);
     const search = (await getProfile(userId))?.profile;
 
     const existing = await sql<{ job_key: string; role_key: string; status: Status; applied_at: Date | null }>(
@@ -150,7 +150,7 @@ export async function applyToJob(
     if (unanswered.length) {
       for (const q of unanswered) await recordQuestion(userId, q.label, q.options, jobKey, job.company);
       const id = await saveAttempt(userId, jobKey, mode, {
-        id: null, status: "needs_answers", reason: `${unanswered.length} questions your answers don't cover. LeoPad emailed them to you and added them to your Answers page.`,
+        id: null, status: "needs_answers", reason: `${unanswered.length} questions your answers don't cover. LeoPad emailed them to you and added them under Settings, Answers.`,
       });
       return { id, status: "needs_answers", reason: "Some questions need your answers first. LeoPad emailed them to you." };
     }
@@ -158,7 +158,7 @@ export async function applyToJob(
 
     const focusRole = search?.targetTitles.find((t) => job.title.toLowerCase().includes(t.toLowerCase())) ?? job.title;
     const docs = await documentsFor(userId, job, options.tailor ?? profile.documents.tailorResume, focusRole);
-    if (!docs) return skip("Upload your resume again on the Profile page so LeoPad has the PDF.");
+    if (!docs) return skip("Upload your resume again in Settings so LeoPad has the PDF.");
     const [{ resume_text: resumeText } = { resume_text: "" }] = await sql<{ resume_text: string }>(
       "select coalesce(resume_text, '') as resume_text from profiles where user_id = $1",
       [userId],
@@ -182,7 +182,7 @@ export async function applyToJob(
         company: job.company,
         currentStart: parseMonthYear(profile.background.currentStart) ?? currentRoleStart(resumeText),
         resume: docs.resume,
-        coverLetter: docs.coverLetter,
+        coverLetter: profile.documents.coverLetter ? docs.coverLetter : null,
         submit: mode === "submit",
         getCode: (since) => waitForCode(userId, since),
       });
@@ -224,7 +224,9 @@ export async function upNext(
     `select f.job_key, j.title, j.company, f.verdict from job_fits f
      join jobs j on j.key = f.job_key and j.active and j.source = 'greenhouse'
      left join applications a on a.user_id = f.user_id and a.job_key = f.job_key
+     left join apply_settings s on s.user_id = f.user_id
      where f.user_id = $1 and f.verdict = any($2::text[])
+       and not exists (select 1 from unnest(coalesce(s.skip_companies, '{}')) c where lower(j.company) = lower(c))
        and (a.status is null or a.status = 'saved')
        and not exists (select 1 from apply_attempts t where t.user_id = f.user_id and t.job_key = f.job_key
                        and ((t.status = 'skipped' and t.created_at > now() - interval '7 days')
@@ -243,7 +245,7 @@ export async function runScheduledStep(): Promise<{ userId: string | null; resul
   const users = await sql<{ user_id: string; daily_limit: number; min_verdict: string }>(
     `select s.user_id, s.daily_limit, s.min_verdict from apply_settings s
      join application_profiles p on p.user_id = s.user_id and p.complete
-     where s.enabled
+     where s.enabled and (s.paused_until is null or s.paused_until <= now())
        and (select count(*) from apply_attempts t where t.user_id = s.user_id and t.mode = 'submit'
             and t.status = 'submitted' and t.created_at > now() - interval '1 day') < s.daily_limit
      order by (select max(created_at) from apply_attempts t where t.user_id = s.user_id) asc nulls first`,

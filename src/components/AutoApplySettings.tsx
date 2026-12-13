@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson, timeAgo } from "@/lib/client";
+import { TagInput } from "./TagInput";
 
 interface EmailAccount {
   address: string;
@@ -33,11 +34,11 @@ export function ApplicationEmail({ account }: { account: EmailAccount | null }) 
   }
 
   return (
-    <section id="email" className="card scroll-mt-6 space-y-3 p-6">
-      <h2 className="font-semibold">Application email</h2>
+    <section id="email" className="space-y-4 border-b border-slate-100 py-7 first:pt-0">
+      <h3 className="font-display text-xl">Application email</h3>
       <p className="text-sm text-slate-600">
         A Gmail account made just for job applications. LeoPad applies with this address, reads its inbox for security
-        codes, and updates your Applications when companies reply. Put this same address in Email on this page.
+        codes, and updates your Applications when companies reply. Use this same address as your email under Profile.
       </p>
       {account ? (
         <div className="space-y-2 text-sm">
@@ -107,6 +108,7 @@ interface Settings {
   enabled: boolean;
   dailyLimit: number;
   minVerdict: "strong" | "good";
+  skipCompanies: string[];
 }
 
 export function AutoApplySettings({ initial, ready }: { initial: Settings; ready: string | null }) {
@@ -118,14 +120,14 @@ export function AutoApplySettings({ initial, ready }: { initial: Settings; ready
     setS(next);
     setBusy(true);
     setMessage(null);
-    const result = await postJson("/api/apply/settings", next);
+    const result = await postJson("/api/apply/settings", { enabled: next.enabled, dailyLimit: next.dailyLimit, minVerdict: next.minVerdict });
     setBusy(false);
     setMessage(result.ok ? { ok: true, text: "Saved." } : { ok: false, text: result.error });
   }
 
   return (
-    <section id="auto-apply" className="card scroll-mt-6 space-y-3 p-6">
-      <h2 className="font-semibold">Auto-apply</h2>
+    <section id="auto-apply" className="space-y-4 border-b border-slate-100 py-7 first:pt-0">
+      <h3 className="font-display text-xl">Auto-apply</h3>
       <p className="text-sm text-slate-600">
         LeoPad applies on its own to jobs whose fit review is good or strong, fills the form from these answers, and
         submits. Jobs that ask something your answers don&apos;t cover, don&apos;t sponsor visas, or don&apos;t match your
@@ -170,6 +172,20 @@ export function AutoApplySettings({ initial, ready }: { initial: Settings; ready
             <option value="strong">Strong fits only</option>
           </select>
         </div>
+      </div>
+      <div>
+        <label className="label" htmlFor="skip-companies">Never auto-apply to</label>
+        <TagInput
+          id="skip-companies"
+          value={s.skipCompanies}
+          placeholder="Company name, then Enter"
+          onChange={async (skipCompanies) => {
+            setS({ ...s, skipCompanies });
+            const result = await postJson("/api/apply/settings", { skipCompanies });
+            setMessage(result.ok ? { ok: true, text: "Saved." } : { ok: false, text: result.error });
+          }}
+        />
+        <p className="hint">You can still apply to these yourself from Jobs.</p>
       </div>
       {message && <p className={`text-sm ${message.ok ? "text-emerald-700" : "text-rose-600"}`}>{message.text}</p>}
     </section>

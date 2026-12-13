@@ -19,7 +19,7 @@ export const maxDuration = 60;
 export default async function Dashboard() {
   const user = await requireUser();
   const saved = await getProfile(user.id);
-  if (!isProfileReady(saved?.profile ?? null)) redirect("/profile");
+  if (!isProfileReady(saved?.profile ?? null)) redirect("/onboarding");
   const profile = saved!.profile;
 
   const status = await jobsStatus();
@@ -42,7 +42,7 @@ export default async function Dashboard() {
           {status.activeJobs > 0 ? (
             <>
               <span className="font-medium text-slate-900">{matches.length.toLocaleString("en-US")}</span> of{" "}
-              {status.activeJobs.toLocaleString("en-US")} open jobs match your titles and skills
+              <Link href="/boards" className="underline decoration-slate-300 underline-offset-2 hover:text-slate-900">{status.activeJobs.toLocaleString("en-US")} open jobs</Link> match your titles and skills
               {fits.consented && (
                 <>
                   {" · "}
@@ -72,7 +72,7 @@ export default async function Dashboard() {
       {!settings.enabled && fits.consented && (
         <p className="text-sm text-slate-500">
           Auto-apply is off.{" "}
-          <Link className="font-medium text-slate-900 underline-offset-2 hover:underline" href="/application-profile#auto-apply">Turn it on</Link>{" "}
+          <Link className="font-medium text-slate-900 underline-offset-2 hover:underline" href="/settings?s=auto-apply">Turn it on</Link>{" "}
           to send up to your daily limit, best fit first.
         </p>
       )}

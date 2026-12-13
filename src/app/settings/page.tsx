@@ -1,0 +1,61 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { requireUser } from "@/lib/auth";
+import { getApplicationProfile, listBankQuestions, listQuestions } from "@/lib/application-store";
+import { getApplySettings } from "@/lib/autoapply/store";
+import { browserAvailable } from "@/lib/browser";
+import { encryptionProblem } from "@/lib/crypto";
+import { getEmailAccount } from "@/lib/inbox";
+import { EMPTY_PROFILE } from "@/lib/profile";
+import { getProfile, hasAiConsent } from "@/lib/profiles-store";
+import { prefillApplication } from "@/lib/settings";
+import { AiConsentToggle } from "@/components/AiConsent";
+import { ApplicationEmail, AutoApplySettings } from "@/components/AutoApplySettings";
+import { QuestionCards } from "@/components/QuestionCards";
+import { SettingsView } from "@/components/SettingsView";
+
+export default async function SettingsPage() {
+  const user = await requireUser();
+  const problem = encryptionProblem();
+  const [search, saved, questions, bank, account, applySettings, consented] = await Promise.all([
+    getProfile(user.id),
+    problem ? null : getApplicationProfile(user.id),
+    listQuestions(user.id),
+    listBankQuestions(user.id),
+    getEmailAccount(user.id),
+    getApplySettings(user.id),
+    hasAiConsent(user.id),
+  ]);
+  const applyBlocker = !browserAvailable()
+    ? "The browser service isn't set up on this server yet."
+    : !saved
+      ? "Fill in your profile first."
+      : null;
+
+  return (
+    <div>
+      <div className="mb-6 flex items-end justify-between gap-4">
+        <h1 className="font-display text-3xl">Settings</h1>
+        <Link href="/onboarding?step=resume" className="btn-ghost">Guided setup</Link>
+      </div>
+      {problem && (
+        <p className="mb-6 rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-900">Saving settings isn&apos;t set up on this server yet. {problem}</p>
+      )}
+      <Suspense>
+        <SettingsView
+          search={search?.profile ?? EMPTY_PROFILE}
+          application={saved ?? prefillApplication(search?.profile ?? null)}
+          hasResume={search?.hasResume ?? false}
+          autoApply={
+            <>
+              <AutoApplySettings initial={applySettings} ready={applyBlocker} />
+              <ApplicationEmail account={account} />
+              <AiConsentToggle enabled={consented} />
+            </>
+          }
+          answers={<QuestionCards questions={questions} bank={bank} />}
+        />
+      </Suspense>
+    </div>
+  );
+}

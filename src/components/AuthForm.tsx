@@ -21,7 +21,7 @@ export function AuthForm() {
       inviteCode: form.get("inviteCode"),
     });
     if (result.ok) {
-      router.push(mode === "signin" ? "/dashboard" : "/profile");
+      router.push(mode === "signin" ? "/dashboard" : "/onboarding");
       router.refresh();
       return;
     }

@@ -1,10 +1,20 @@
-import { MAX_DAILY, saveApplySettings, VERDICTS } from "@/lib/autoapply/store";
+import { MAX_DAILY, saveApplySettings, saveSkipCompanies, VERDICTS } from "@/lib/autoapply/store";
 import { error, guard, readJson } from "@/lib/http";
 
+/** Saves `{enabled, dailyLimit, minVerdict}`, or just `{skipCompanies}`, the companies never auto-applied to. */
 export async function POST(request: Request) {
   const auth = await guard(request);
   if ("response" in auth) return auth.response;
   const body = await readJson(request);
+  if (Array.isArray(body?.skipCompanies)) {
+    const seen = new Set<string>();
+    const companies = (body.skipCompanies as unknown[])
+      .map((c) => String(c).trim().slice(0, 100))
+      .filter((c) => c && !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase()))
+      .slice(0, 200);
+    await saveSkipCompanies(auth.user.id, companies);
+    return Response.json({ ok: true });
+  }
   const dailyLimit = Number(body?.dailyLimit);
   const minVerdict = VERDICTS.find((v) => v === body?.minVerdict);
   if (typeof body?.enabled !== "boolean" || !Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > MAX_DAILY || !minVerdict) {

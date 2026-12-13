@@ -56,7 +56,7 @@ export function TailorView(props: {
   if (!props.hasResume) {
     return (
       <div className="card p-8 text-center text-slate-600">
-        Upload your resume on the <Link href="/profile" className="font-medium text-slate-900">Profile page</Link> first.
+        Upload your resume on the <Link href="/settings" className="font-medium text-slate-900">Settings page</Link> first.
       </div>
     );
   }

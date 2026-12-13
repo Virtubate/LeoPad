@@ -13,8 +13,11 @@ const TABS = [
 ];
 
 const SETTINGS = [
-  { href: "/profile", label: "Job search & resume" },
-  { href: "/application-profile", label: "Answers & auto-apply" },
+  { href: "/settings?s=profile", label: "Profile & resume" },
+  { href: "/settings?s=preferences", label: "Job preferences" },
+  { href: "/settings?s=auto-apply", label: "Auto-apply" },
+  { href: "/settings?s=answers", label: "Answers" },
+  { href: "/boards", label: "Job boards" },
 ];
 
 function SettingsMenu() {

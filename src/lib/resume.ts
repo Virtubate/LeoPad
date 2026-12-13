@@ -39,6 +39,34 @@ export interface ResumeSuggestions {
   fullName: string;
   coreSkills: string[];
   secondarySkills: string[];
+  contact: ResumeContact;
+}
+
+export interface ResumeContact {
+  email: string;
+  phone: string;
+  linkedin: string;
+  github: string;
+  website: string;
+}
+
+/** Contact details from the resume header, so onboarding can fill them in. */
+export function contactFromResume(text: string): ResumeContact {
+  const head = text.slice(0, 1500);
+  const email = head.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0] ?? "";
+  const phone = head.match(/(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/)?.[0]?.trim() ?? "";
+  const url = (re: RegExp) => {
+    const m = head.match(re)?.[0];
+    return m ? (m.startsWith("http") ? m : `https://${m}`).replace(/[.,;)]+$/, "") : "";
+  };
+  const linkedin = url(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[\w%-]+\/?/i);
+  const github = url(/(?:https?:\/\/)?(?:www\.)?github\.com\/[\w-]+/i);
+  const emailDomain = email.split("@")[1] ?? "";
+  const site = head
+    .match(/(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|io|dev|me|net|org|co|ai|app)(?:\/[\w\/-]*)?/gi)
+    ?.find((u) => !/linkedin\.|github\./i.test(u) && !u.includes("@") && !emailDomain.endsWith(u.replace(/^https?:\/\/(www\.)?/, "")));
+  const website = site ? (site.startsWith("http") ? site : `https://${site}`) : "";
+  return { email, phone, linkedin, github, website };
 }
 
 export function suggestFromResume(text: string): ResumeSuggestions {
@@ -53,6 +81,7 @@ export function suggestFromResume(text: string): ResumeSuggestions {
     fullName: looksLikeName ? titleCase(firstLine) : "",
     coreSkills: found.filter((s) => s.core).map((s) => s.skill),
     secondarySkills: found.filter((s) => !s.core).map((s) => s.skill),
+    contact: contactFromResume(text),
   };
 }
 

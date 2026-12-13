@@ -238,7 +238,7 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
             className="btn-primary"
             onClick={applyTop}
             disabled={topBusy || !canAutoApply}
-            title={canAutoApply ? `Sends your ${TOP_COUNT} best queued jobs now, within today's limit.` : "Finish your answers on the Answers page to turn this on."}
+            title={canAutoApply ? `Sends your ${TOP_COUNT} best queued jobs now, within today's limit.` : "Finish your answers in Settings to turn this on."}
           >
             {topBusy ? "Starting…" : `Auto-apply top ${TOP_COUNT}`}
           </button>

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { postJson } from "@/lib/client";
 
 export const AI_DISCLOSURE =
-  "LeoPad sends your resume and the job description to OpenRouter, which runs the Grok AI model, to compare them and to tailor your resume. Your email, phone, street address and profile links are removed first. Nothing is sent until you turn this on, and you can turn it off anytime on your Profile page.";
+  "LeoPad sends your resume and the job description to OpenRouter, which runs the Grok AI model, to compare them and to tailor your resume. Your email, phone, street address and profile links are removed first. Nothing is sent until you turn this on, and you can turn it off anytime in Settings, Auto-apply.";
 
 function useConsent() {
   const router = useRouter();
@@ -41,8 +41,8 @@ export function AiConsentCard({ purpose }: { purpose: string }) {
 export function AiConsentToggle({ enabled }: { enabled: boolean }) {
   const { busy, error, set } = useConsent();
   return (
-    <section className="card space-y-3 p-6">
-      <h2 className="font-semibold">AI reviews and tailoring</h2>
+    <section className="space-y-4 border-b border-slate-100 py-7 first:pt-0">
+      <h3 className="font-display text-xl">AI reviews and tailoring</h3>
       <p className="text-sm text-slate-600">{AI_DISCLOSURE}</p>
       <label className="flex items-center gap-3 text-sm">
         <input type="checkbox" className="h-4 w-4" checked={enabled} disabled={busy} onChange={(e) => set(e.target.checked)} />

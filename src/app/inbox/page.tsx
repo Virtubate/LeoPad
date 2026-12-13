@@ -16,7 +16,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           LeoPad reads replies from employers there, sorts them into interviews, assessments, offers and rejections, and moves
           your applications along.
         </p>
-        <Link href="/application-profile#email" className="btn-primary mt-5">Connect email</Link>
+        <Link href="/settings?s=auto-apply" className="btn-primary mt-5">Connect email</Link>
       </div>
     );
   }

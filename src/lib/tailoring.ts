@@ -18,7 +18,7 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
     "select resume_text from profiles where user_id = $1",
     [userId],
   );
-  if (!resumeText) return fail(400, "Upload your resume on the Profile page first.");
+  if (!resumeText) return fail(400, "Upload your resume in Settings first.");
   const [job] = await sql<{ title: string; company: string; description: string }>(
     "select title, company, description from jobs where key = $1",
     [jobKey],

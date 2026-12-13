@@ -17,7 +17,10 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 
 | Path | Purpose |
 |---|---|
-| `src/app/` | Pages (`/`, `/profile`, `/application-profile`, `/dashboard` (Jobs), `/for-you` (agent activity), `/applications`, `/tailor/[key]`) and API routes under `src/app/api/`. Signed-in pages share a top bar (Jobs / For you tabs, mail, settings) and the agent panel on the right (`AgentPanel`, data from `agent-status.ts`: auto-apply state, today's count, recent applications, up next, open questions). |
+| `src/app/` | Pages (`/`, `/onboarding`, `/settings`, `/dashboard` (Jobs), `/applications`, `/inbox`, `/activity`, `/boards`, `/tailor/[key]`) and API routes under `src/app/api/`. `/profile` and `/application-profile` redirect to `/settings`. Signed-in pages share a top bar (Jobs / Applications / Inbox / Activity tabs, settings menu) and the agent panel on the right (`AgentPanel`, data from `agent-status.ts`): an on/off switch, pause until tomorrow, daily limit and fit, send next now, skip from Up next, open questions answered inline, and the "Ask LeoPad" box. |
+| `src/lib/settings.ts` | One settings model over two stores: facts entered once on the application profile (name, years, sponsorship, work modes, target pay) are copied into the search profile by `syncSearchProfile`, so matching and form filling never disagree. `POST /api/settings` saves both (autosaved by `SettingsView` and each `Onboarding` step). |
+| `src/lib/agent-commands.ts`, `agent-ask.ts` | "Ask LeoPad": the model turns a typed instruction into actions from a fixed list (on/off, limit, fit, pause, resume, send now, skip a company, titles, hidden words, locations, minimum pay); `parseAgentPlan` drops anything unknown or out of range, and `runActions` carries them out. |
+| `src/lib/address.ts`, `/api/address` | Address autocomplete through Geoapify (`GEOAPIFY_API_KEY`, server side only, 200 lookups per user per day). Without a key the address fields are typed by hand. |
 | `src/components/` | Client components: sign-in form, profile form, job cards (`MatchList`: verdict-colored cards, details drawer, Apply now for Greenhouse jobs, Auto-apply top 3 via `/api/apply/top`), applications table, tailored resume view. |
 | `src/lib/sources.ts` | One parser per applicant tracking system (Greenhouse, Lever, Ashby), all producing `Job`. |
 | `src/lib/data/boards.ts` | The company career boards LeoPad watches. |
@@ -73,7 +76,7 @@ Keyword ranking (title, skills, seniority) narrows 15,000 jobs to a few hundred.
 
 ## Application answers
 
-Before LeoPad applies for anyone, they fill in `/application-profile`: contact details, links, work authorization and sponsorship, preferences, background, the common yes/no questions, and the voluntary EEO questions ("I don't wish to answer" by default). `resolveAnswer` maps each form question onto those answers, then onto the user's saved answers to earlier unknown questions, and otherwise returns null; auto-apply then skips the job and records the question for the user rather than guessing. Production refuses to save answers until `LEOPAD_ENCRYPTION_KEY` (8+ characters, stretched with scrypt) is set.
+Before LeoPad applies for anyone, they fill in onboarding (or `/settings`): contact details, links, work authorization and sponsorship, preferences, background, the common yes/no questions, and the voluntary EEO questions ("I don't wish to answer" by default). `resolveAnswer` maps each form question onto those answers, then onto the user's saved answers to earlier unknown questions, and otherwise returns null; auto-apply then skips the job and records the question for the user rather than guessing. Production refuses to save answers until `LEOPAD_ENCRYPTION_KEY` (8+ characters, stretched with scrypt) is set.
 
 ## Tailoring
 
