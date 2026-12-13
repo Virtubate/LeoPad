@@ -1,8 +1,14 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-display-face);
   --font-mono: var(--font-geist-mono);
+}
+
+/* Pages of different heights would otherwise shift sideways as the scrollbar comes and goes. */
+html {
+  scrollbar-gutter: stable;
 }
 
 body {

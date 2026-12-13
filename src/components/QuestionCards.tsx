@@ -160,7 +160,7 @@ export function Field({ item, value, onChange }: { item: Item; value: string; on
               key={o}
               type="button"
               onClick={() => onChange(value === o ? "" : o)}
-              className={`rounded-md border px-3 py-1 text-sm ${value === o ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
+              className={`rounded-md border px-3 py-1 text-sm ${value === o ? "border-slate-900 bg-slate-100 text-slate-900" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
             >
               {o}
             </button>

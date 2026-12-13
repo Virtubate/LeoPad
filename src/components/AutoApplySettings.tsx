@@ -33,7 +33,7 @@ export function ApplicationEmail({ account }: { account: EmailAccount | null }) 
   }
 
   return (
-    <section className="card space-y-3 p-6">
+    <section id="email" className="card scroll-mt-6 space-y-3 p-6">
       <h2 className="font-semibold">Application email</h2>
       <p className="text-sm text-slate-600">
         A Gmail account made just for job applications. LeoPad applies with this address, reads its inbox for security

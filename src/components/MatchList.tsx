@@ -195,7 +195,7 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
     setMessage(null);
     const result = await postJson<{ started: string[] }>("/api/apply/top", {});
     setTopBusy(false);
-    setMessage(result.ok ? `Applying now: ${result.data.started.join("; ")}. They show up under For you as each one finishes.` : result.error);
+    setMessage(result.ok ? `Applying now: ${result.data.started.join("; ")}. They show up under Activity as each one finishes.` : result.error);
   }
 
   const counts = {
@@ -251,7 +251,7 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
         <div className="card p-10 text-center text-slate-500">{view === "saved" ? "Nothing saved yet." : "No roles match these filters."}</div>
       )}
 
-      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {visible.slice(0, limit).map((m) => {
           const status = statuses[m.key];
           const tone = TONE[m.fit?.verdict ?? "none"];

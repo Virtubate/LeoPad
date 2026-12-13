@@ -28,14 +28,14 @@ export function TagInput({
 
   return (
     <div>
-      <div className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 shadow-sm focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+      <div className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 shadow-sm focus-within:border-slate-900 focus-within:ring-2 focus-within:ring-slate-200">
         {value.map((tag) => (
-          <span key={tag} className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-sm text-indigo-800">
+          <span key={tag} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-sm text-slate-900">
             {tag}
             <button
               type="button"
               aria-label={`Remove ${tag}`}
-              className="text-indigo-400 hover:text-indigo-700"
+              className="text-slate-600 hover:text-slate-900"
               onClick={() => onChange(value.filter((v) => v !== tag))}
             >
               ×
@@ -66,7 +66,7 @@ export function TagInput({
               key={s}
               type="button"
               onClick={() => onChange([...value, s])}
-              className="rounded-md border border-dashed border-slate-300 px-2 py-0.5 text-xs text-slate-600 hover:border-indigo-400 hover:text-indigo-700"
+              className="rounded-md border border-dashed border-slate-300 px-2 py-0.5 text-xs text-slate-600 hover:border-slate-300 hover:text-slate-900"
             >
               + {s}
             </button>

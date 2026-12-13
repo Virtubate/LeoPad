@@ -13,7 +13,7 @@ function Heading({ children, href }: { children: React.ReactNode; href?: string 
 
 export function AgentPanel({ status }: { status: AgentStatus }) {
   return (
-    <aside className="sticky top-0 hidden h-screen w-80 shrink-0 flex-col gap-8 overflow-y-auto border-l border-slate-200 bg-slate-50/70 p-6 lg:flex print:hidden">
+    <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col gap-7 overflow-y-auto border-l border-slate-200 bg-slate-50/70 p-5 xl:flex print:hidden">
       <div>
         <p className="font-semibold">LeoPad agent</p>
         {status.enabled ? (

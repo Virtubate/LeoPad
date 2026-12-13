@@ -25,7 +25,7 @@ function useConsent() {
 export function AiConsentCard({ purpose }: { purpose: string }) {
   const { busy, error, set } = useConsent();
   return (
-    <div className="card border-indigo-200 bg-indigo-50/60 p-5 print:hidden">
+    <div className="card border-slate-300 bg-slate-100/60 p-5 print:hidden">
       <h2 className="font-semibold">{purpose}</h2>
       <p className="mt-1 text-sm text-slate-700">{AI_DISCLOSURE}</p>
       <div className="mt-3 flex items-center gap-3">

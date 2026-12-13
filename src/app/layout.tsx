@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Didact_Gothic, Geist_Mono, Inter } from "next/font/google";
 import Link from "next/link";
 import { agentStatus } from "@/lib/agent-status";
 import { currentUser } from "@/lib/auth";
@@ -8,7 +8,9 @@ import { AgentPanel } from "@/components/AgentPanel";
 import { TopBar } from "@/components/TopBar";
 import "./globals.css";
 
-const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
+const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
+// A free stand-in for Century Gothic, for headings and onboarding.
+const display = Didact_Gothic({ variable: "--font-display-face", subsets: ["latin"], weight: "400" });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
@@ -25,14 +27,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const user = await currentUser();
   const [saved, status] = user ? await Promise.all([getProfile(user.id), agentStatus(user.id)]) : [null, null];
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="en" className={`${inter.variable} ${display.variable} ${geistMono.variable} h-full antialiased`}>
       {user && status ? (
         <body className="flex min-h-full font-sans">
-          <main className="min-w-0 flex-1 px-5 py-6 md:px-10 print:p-0">
-            <div className="mx-auto w-full max-w-6xl">
-              <TopBar initials={initialsOf(saved?.profile.fullName ?? "", user.email)} forYouBadge={status.questionsWaiting} />
-              {children}
-            </div>
+          <main className="min-w-0 flex-1 px-5 py-6 md:px-8 print:p-0">
+            <TopBar initials={initialsOf(saved?.profile.fullName ?? "", user.email)} activityBadge={status.questionsWaiting} />
+            {children}
           </main>
           <AgentPanel status={status} />
         </body>

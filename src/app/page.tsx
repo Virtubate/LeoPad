@@ -7,7 +7,7 @@ export default async function Home() {
   return (
     <div className="grid items-center gap-12 py-6 md:grid-cols-[1.1fr_1fr]">
       <section>
-        <p className="mb-3 inline-block rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
+        <p className="mb-3 inline-block rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-900">
           Private beta
         </p>
         <h1 className="text-4xl font-semibold tracking-tight text-slate-900 sm:text-5xl">

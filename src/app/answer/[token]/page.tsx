@@ -14,7 +14,7 @@ export default async function AnswerPage({ params }: { params: Promise<{ token: 
       <div className="mx-auto max-w-xl card p-6 text-center">
         <h1 className="text-lg font-semibold">This link has expired</h1>
         <p className="mt-2 text-sm text-slate-600">
-          Answer the questions on the <Link href="/application-profile" className="text-indigo-700 underline">Answers page</Link> instead.
+          Answer the questions on the <Link href="/application-profile" className="text-slate-900 underline">Answers page</Link> instead.
         </p>
       </div>
     );

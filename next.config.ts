@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": ["./node_modules/playwright-core/**/*", "./assets/fonts/*.ttf"],
   },
+  async redirects() {
+    return [{ source: "/for-you", destination: "/activity", permanent: true }];
+  },
   turbopack: {
     rules: {
       "*.css": {

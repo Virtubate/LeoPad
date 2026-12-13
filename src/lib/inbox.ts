@@ -171,28 +171,3 @@ export async function waitForCode(userId: string, since: Date, timeoutMs = 120_0
   return null;
 }
 
-export interface InboundView {
-  id: string;
-  fromName: string;
-  fromAddress: string;
-  subject: string;
-  receivedAt: string;
-  category: EmailCategory;
-  jobKey: string | null;
-  excerpt: string;
-}
-
-export async function recentEmails(userId: string, limit = 30): Promise<InboundView[]> {
-  const rows = await sql<{
-    id: string; from_name: string; from_address: string; subject: string; received_at: Date; category: EmailCategory;
-    job_key: string | null; excerpt: string;
-  }>(
-    `select id, from_name, from_address, subject, received_at, category, job_key, excerpt from inbound_emails
-     where user_id = $1 and category <> 'other' order by received_at desc limit $2`,
-    [userId, limit],
-  );
-  return rows.map((r) => ({
-    id: r.id, fromName: r.from_name, fromAddress: r.from_address, subject: r.subject,
-    receivedAt: new Date(r.received_at).toISOString(), category: r.category, jobKey: r.job_key, excerpt: r.excerpt,
-  }));
-}

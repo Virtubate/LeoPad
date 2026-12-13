@@ -59,7 +59,7 @@ export function JobsRefresher({ initial }: { initial: Status }) {
           </span>
           <div className="h-1.5 w-32 overflow-hidden rounded-full bg-slate-200">
             <div
-              className="h-full rounded-full bg-indigo-500 transition-all"
+              className="h-full rounded-full bg-slate-900 transition-all"
               style={{ width: `${Math.round((done / Math.max(status.totalBoards, 1)) * 100)}%` }}
             />
           </div>

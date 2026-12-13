@@ -60,7 +60,7 @@ export function ApplicationProfileForm({ initial, isNew }: { initial: Applicatio
               role="radio"
               aria-checked={value === v}
               onClick={() => set(section, key, v as Sections[S][typeof key])}
-              className={`btn min-w-20 border ${value === v ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
+              className={`btn min-w-20 border ${value === v ? "border-slate-900 bg-slate-100 text-slate-900" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
             >
               {v === "yes" ? "Yes" : "No"}
             </button>
@@ -120,7 +120,7 @@ export function ApplicationProfileForm({ initial, isNew }: { initial: Applicatio
           <span className="text-sm text-slate-500">{isNew ? "Not saved yet" : "Saved"}</span>
         </div>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
-          <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: `${Math.round(((REQUIRED_COUNT - missing.length) / REQUIRED_COUNT) * 100)}%` }} />
+          <div className="h-full rounded-full bg-slate-900 transition-all" style={{ width: `${Math.round(((REQUIRED_COUNT - missing.length) / REQUIRED_COUNT) * 100)}%` }} />
         </div>
         {missing.length > 0 && <p className="hint mt-2">Still needed: {missing.join(", ")}.</p>}
       </div>
