@@ -52,7 +52,8 @@ export function SettingsView(props: {
   application: ApplicationProfile;
   hasResume: boolean;
   autoApply: ReactNode;
-  companyQuestions: ReactNode;
+  waitingQuestions: ReactNode;
+  savedAnswers: ReactNode;
   commonQuestions: ReactNode;
   waiting: number;
 }) {
@@ -64,7 +65,7 @@ export function SettingsView(props: {
   const [search, setSearch] = useState(props.search);
   const [app, setApp] = useState<App>(props.application);
   const [state, setState] = useState<"saved" | "saving" | "error">("saved");
-  const [answersTab, setAnswersTab] = useState<"standard" | "company">(props.waiting > 0 ? "company" : "standard");
+  const [answersTab, setAnswersTab] = useState<"answers" | "waiting">(props.waiting > 0 ? "waiting" : "answers");
   const [error, setError] = useState<string | null>(null);
   const dirty = useRef(false);
   const missing = missingAnswers(app);
@@ -396,22 +397,22 @@ export function SettingsView(props: {
         {section === "answers" && (
           <>
             <div className="mb-7 flex gap-1 rounded-full bg-slate-100 p-1 text-sm w-fit">
-              {(["standard", "company"] as const).map((t) => (
+              {(["answers", "waiting"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setAnswersTab(t)}
                   className={`flex items-center gap-2 rounded-full px-4 py-1.5 transition ${answersTab === t ? "bg-white font-medium text-slate-950 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
                 >
-                  {t === "standard" ? "Standard questions" : "Company questions"}
-                  {t === "company" && props.waiting > 0 && <span className="chip bg-amber-100 text-amber-800">{props.waiting} waiting</span>}
+                  {t === "answers" ? "Your answers" : "Awaiting you"}
+                  {t === "waiting" && props.waiting > 0 && <span className="chip bg-amber-100 text-amber-800">{props.waiting}</span>}
                 </button>
               ))}
             </div>
           </>
         )}
-        {section === "answers" && answersTab === "company" && props.companyQuestions}
-        {section === "answers" && answersTab === "standard" && (
+        {section === "answers" && answersTab === "waiting" && props.waitingQuestions}
+        {section === "answers" && answersTab === "answers" && (
           <>
             <Block title="Standard questions" hint="Asked on most forms.">
               <Grid>
@@ -431,7 +432,10 @@ export function SettingsView(props: {
                 {select("eeo", "disability", "Disability", EEO_OPTIONS.disability)}
               </Grid>
             </Block>
-            <section className="py-7">{props.commonQuestions}</section>
+            <section className="space-y-4 py-7">
+              {props.savedAnswers}
+              {props.commonQuestions}
+            </section>
           </>
         )}
         <p className="mt-6 text-xs text-slate-400">Your answers are stored encrypted and only used to fill in your applications.</p>

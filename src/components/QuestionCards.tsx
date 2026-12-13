@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson } from "@/lib/client";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 import { fillCompany, groupByJob, type WaitingJob } from "@/lib/question-groups";
 import { CompanyAvatar } from "./CompanyAvatar";
 
@@ -33,13 +33,11 @@ export interface Item {
 }
 
 /**
- * "company": one card per application on hold, then the saved answers.
+ * "waiting": one card per application on hold until the user answers.
+ * "saved": every answer saved from a form, searchable and editable.
  * "bank": questions other forms often ask, to answer ahead.
  */
-export function QuestionCards({ questions, bank, part }: { questions: Question[]; bank: BankQuestion[]; part: "company" | "bank" }) {
-  const waiting = groupByJob(questions.filter((q) => q.answer === null));
-  const answered = questions.filter((q) => q.answer !== null);
-
+export function QuestionCards({ questions, bank, part }: { questions: Question[]; bank: BankQuestion[]; part: "waiting" | "saved" | "bank" }) {
   if (part === "bank") {
     return bank.length > 0 ? (
       <AnswerCard
@@ -56,39 +54,95 @@ export function QuestionCards({ questions, bank, part }: { questions: Question[]
       />
     ) : null;
   }
+  if (part === "saved") return <SavedAnswers questions={questions.filter((q) => q.answer !== null)} />;
+
+  const waiting = groupByJob(questions.filter((q) => q.answer === null));
+  if (!waiting.length) {
+    return (
+      <div className="rounded-2xl bg-slate-50 px-6 py-12 text-center">
+        <p className="font-display text-xl">You&apos;re all caught up</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+          When a form asks something your answers don&apos;t cover, that application waits here with the company&apos;s questions.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <h3 className="font-display text-xl">Awaiting your response</h3>
+      <p className="mt-1 text-sm text-slate-500">
+        These applications are on hold. Answer a company&apos;s questions and LeoPad continues that application. Every answer is
+        also saved for any company that asks the same or a very similar question.
+      </p>
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+        {waiting.map((job) => <CompanyQuestionCard key={job.jobKey ?? "other"} job={job} />)}
+      </div>
+    </div>
+  );
+}
+
+/** Answers saved from forms. LeoPad reuses each one on any form asking the same or a very similar question. */
+function SavedAnswers({ questions }: { questions: Question[] }) {
+  const router = useRouter();
+  const [query, setQuery] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [state, setState] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!questions.length) return null;
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = questions.filter((q) => {
+    const hay = `${q.label} ${q.answer ?? ""} ${q.company ?? ""}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+  const changed = questions
+    .filter((q) => q.id in values && values[q.id].trim() !== q.answer)
+    .map((q) => ({ id: q.id, answer: values[q.id].trim() || null }));
+
+  async function save() {
+    setState({ ok: true, text: "Saving…" });
+    const result = await postJson("/api/application-questions", { answers: changed });
+    setState(result.ok ? { ok: true, text: "Saved" } : { ok: false, text: result.error });
+    if (result.ok) {
+      setValues({});
+      router.refresh();
+    }
+  }
 
   return (
-    <div className="space-y-8">
-      {waiting.length === 0 && answered.length === 0 && (
-        <p className="rounded-2xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-          No company questions yet. When a form asks something your profile doesn&apos;t cover, it shows up here.
-        </p>
-      )}
-      {waiting.length > 0 && (
+    <section className="card p-5">
+      <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-display text-xl">Awaiting your response</h3>
-          <p className="mt-1 text-sm text-slate-500">
-            These applications are on hold. Answer a company&apos;s questions and LeoPad continues that application. Every answer is
-            also saved for any company that asks the same or a very similar question.
-          </p>
-          <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
-            {waiting.map((job) => <CompanyQuestionCard key={job.jobKey ?? "other"} job={job} />)}
+          <h3 className="font-semibold">Answers from forms</h3>
+          <p className="text-xs text-slate-500">{questions.length} saved. Reused on any form that asks the same or a very similar question.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {state && <span className={`text-xs ${state.ok ? "text-slate-500" : "text-rose-600"}`}>{state.text}</span>}
+          <button type="button" className="btn-primary px-3 py-1.5 text-sm" disabled={!changed.length} onClick={save}>
+            Save{changed.length > 1 ? ` ${changed.length}` : ""}
+          </button>
+        </div>
+      </header>
+      {questions.length > 5 && (
+        <label className="relative mt-4 block">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input className="input py-2 pl-9" placeholder="Search questions, answers or companies" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      )}
+      <div className="mt-4 divide-y divide-slate-100">
+        {shown.map((q) => (
+          <div key={q.id} className="py-3.5 first:pt-0">
+            <Field
+              item={{ target: { id: q.id }, label: fillCompany(q.label, q.company), options: q.options, answer: q.answer ?? "", note: q.company ? `First asked by ${q.company}` : undefined }}
+              value={values[q.id] ?? q.answer ?? ""}
+              onChange={(v) => {
+                setValues((prev) => ({ ...prev, [q.id]: v }));
+                setState(null);
+              }}
+            />
           </div>
-        </div>
-      )}
-      {answered.length > 0 && (
-        <div>
-          <h3 className="font-display text-xl">Saved answers</h3>
-          <p className="mt-1 mb-3 text-sm text-slate-500">Reused automatically on every form that asks the same or a very similar question.</p>
-          <AnswerCard
-            title="Your answers"
-            subtitle={`${answered.length} saved`}
-            items={answered.map((q) => ({ target: { id: q.id }, label: fillCompany(q.label, q.company), options: q.options, answer: q.answer ?? "", note: q.company ?? undefined }))}
-            collapsible
-          />
-        </div>
-      )}
-    </div>
+        ))}
+        {!shown.length && <p className="py-4 text-center text-sm text-slate-400">No saved answer matches.</p>}
+      </div>
+    </section>
   );
 }
 
