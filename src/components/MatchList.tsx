@@ -5,8 +5,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { TOP_COUNT } from "@/lib/apply-top";
 import { postJson, safeUrl } from "@/lib/client";
+import { formSource } from "@/lib/form-sources";
+import { activeFilterCount, LEVELS, NO_FILTERS, passesFilters, topPlaces, WORKPLACES, type JobFilters } from "@/lib/job-filters";
 import type { MatchView } from "@/lib/matches";
+import { Bookmark, BookmarkCheck, Check, ExternalLink, FileText, MapPin, Search, Sparkles, X } from "lucide-react";
 import { CompanyAvatar } from "./CompanyAvatar";
+import { FilterMenu, MenuOption } from "./FilterMenu";
 
 type View = "review" | "saved" | "all";
 type FitFilter = "any" | "good" | "strong";
@@ -34,7 +38,7 @@ const MET: Record<string, { label: string; className: string }> = {
   no: { label: "Missing", className: "bg-rose-50 text-rose-700" },
 };
 
-const isGreenhouse = (m: MatchView) => m.key.startsWith("greenhouse:");
+const fillable = (m: MatchView) => formSource(m.key) !== null;
 const firstSentence = (s: string) => s.match(/^.*?[.!?](\s|$)/)?.[0].trim() ?? s;
 
 function ScoreRing({ score, color, label }: { score: number; color: string; label: string }) {
@@ -72,7 +76,7 @@ function Details({ m, status, onClose, onStatus }: { m: MatchView; status: strin
               <h2 className="text-xl font-semibold tracking-tight">{m.title}</h2>
             </div>
           </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><X className="h-5 w-5" strokeWidth={1.8} /></button>
         </div>
         <p className="mt-3 text-sm text-slate-600">
           {m.locations.join(" · ") || "Location not listed"}
@@ -112,7 +116,7 @@ function Details({ m, status, onClose, onStatus }: { m: MatchView; status: strin
           </section>
         )}
         <div className="mt-8 flex flex-wrap gap-2">
-          <a href={safeUrl(m.url)} target="_blank" rel="noopener noreferrer" className="btn-secondary">Open posting ↗</a>
+          <a href={safeUrl(m.url)} target="_blank" rel="noopener noreferrer" className="btn-secondary gap-1.5">Open posting <ExternalLink className="h-3.5 w-3.5" /></a>
           <Link href={`/tailor/${encodeURIComponent(m.key)}`} className="btn-secondary">Tailor resume</Link>
           {status === "applied" ? (
             <button className="btn-ghost" onClick={() => onStatus("remove")}>Undo applied</button>
@@ -138,6 +142,14 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
   const [sort, setSort] = useState<Sort>("fit");
   const [query, setQuery] = useState("");
   const [newOnly, setNewOnly] = useState(false);
+  const [filters, setFilters] = useState<JobFilters>({ ...NO_FILTERS, sponsorsOnly: needsSponsorship });
+  const [placeQuery, setPlaceQuery] = useState("");
+  const places = useMemo(() => topPlaces(matches), [matches]);
+  const setFilter = <K extends keyof JobFilters>(key: K, value: JobFilters[K]) => {
+    setFilters((f) => ({ ...f, [key]: value }));
+    setLimit(PAGE);
+  };
+  const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
   const [limit, setLimit] = useState(PAGE);
   const [message, setMessage] = useState<string | null>(null);
   const [open, setOpen] = useState<MatchView | null>(null);
@@ -145,7 +157,7 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
   const [topBusy, setTopBusy] = useState(false);
 
   const queued = (m: MatchView) =>
-    isGreenhouse(m) && !statuses[m.key] && (m.fit?.verdict === "strong" || (minVerdict !== "strong" && m.fit?.verdict === "good"));
+    fillable(m) && !statuses[m.key] && (m.fit?.verdict === "strong" || (minVerdict !== "strong" && m.fit?.verdict === "good"));
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -156,12 +168,13 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
       if (fitFilter === "strong" && m.fit?.verdict !== "strong") return false;
       if (fitFilter === "good" && m.fit?.verdict !== "strong" && m.fit?.verdict !== "good") return false;
       if (newOnly && !m.isNew) return false;
+      if (!passesFilters(m, filters)) return false;
       if (q && !`${m.title} ${m.company} ${m.locations.join(" ")}`.toLowerCase().includes(q)) return false;
       return true;
     });
     if (sort === "newest") list.sort((a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? ""));
     return list;
-  }, [matches, statuses, view, fitFilter, sort, query, newOnly]);
+  }, [matches, statuses, view, fitFilter, sort, query, newOnly, filters]);
 
   async function setStatus(m: MatchView, status: string, force = false) {
     setMessage(null);
@@ -206,15 +219,92 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
 
   return (
     <div className="space-y-5">
-      <input
-        className="input rounded-full px-5 py-3 text-base"
-        placeholder="Search by title, company or city"
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setLimit(PAGE);
-        }}
-      />
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          className="input rounded-full py-3 pl-11 pr-5 text-base"
+          placeholder="Search by title, company or city"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setLimit(PAGE);
+          }}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterMenu label={filters.where.length ? filters.where.join(", ").slice(0, 24) : "Where"} active={filters.where.length > 0} icon={<MapPin className="h-3.5 w-3.5" />}>
+          {() => (
+            <div className="w-64">
+              <input
+                className="input mb-1.5 py-1.5 text-sm"
+                placeholder="Type a city or state, then Enter"
+                value={placeQuery}
+                onChange={(e) => setPlaceQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && placeQuery.trim()) {
+                    setFilter("where", toggle(filters.where, placeQuery.trim()));
+                    setPlaceQuery("");
+                  }
+                }}
+              />
+              <div className="max-h-72 overflow-y-auto">
+                {[...new Set([...filters.where, ...places])].map((p) => (
+                  <MenuOption key={p} selected={filters.where.includes(p)} onClick={() => setFilter("where", toggle(filters.where, p))}>{p}</MenuOption>
+                ))}
+              </div>
+            </div>
+          )}
+        </FilterMenu>
+        <FilterMenu label={filters.levels.length ? `Level: ${filters.levels.join(", ")}` : "Level"} active={filters.levels.length > 0}>
+          {() => LEVELS.map((l) => <MenuOption key={l} selected={filters.levels.includes(l)} onClick={() => setFilter("levels", toggle(filters.levels, l))}>{l}</MenuOption>)}
+        </FilterMenu>
+        <FilterMenu label={filters.maxYears === null ? "Experience" : `Up to ${filters.maxYears} yrs`} active={filters.maxYears !== null}>
+          {(close) =>
+            ([null, 2, 4, 6, 8, 10] as const).map((y) => (
+              <MenuOption key={String(y)} selected={filters.maxYears === y} onClick={() => { setFilter("maxYears", y); close(); }}>
+                {y === null ? "Any experience" : `Asks for ${y} years or fewer`}
+              </MenuOption>
+            ))
+          }
+        </FilterMenu>
+        <FilterMenu label={filters.workplaces.length ? filters.workplaces.join(", ") : "Workplace"} active={filters.workplaces.length > 0}>
+          {() => WORKPLACES.map((w) => <MenuOption key={w} selected={filters.workplaces.includes(w)} onClick={() => setFilter("workplaces", toggle(filters.workplaces, w))}>{w}</MenuOption>)}
+        </FilterMenu>
+        <FilterMenu label={filters.minPay ? `$${filters.minPay / 1000}K+` : "Pay"} active={filters.minPay > 0}>
+          {(close) =>
+            [0, 80_000, 100_000, 120_000, 150_000, 180_000, 200_000].map((n) => (
+              <MenuOption key={n} selected={filters.minPay === n} onClick={() => { setFilter("minPay", n); close(); }}>
+                {n ? `$${n / 1000}K or more` : "Any pay"}
+              </MenuOption>
+            ))
+          }
+        </FilterMenu>
+        <button className={filters.sponsorsOnly ? "pill-active" : "pill"} onClick={() => setFilter("sponsorsOnly", !filters.sponsorsOnly)}>Needs visa sponsorship</button>
+        <FilterMenu label={fitFilter === "any" ? "AI fit" : fitFilter === "good" ? "Good fit or better" : "Strong fit"} active={fitFilter !== "any"} icon={<Sparkles className="h-3.5 w-3.5" />}>
+          {(close) =>
+            (["any", "good", "strong"] as const).map((v) => (
+              <MenuOption key={v} selected={fitFilter === v} onClick={() => { setFitFilter(v); setLimit(PAGE); close(); }}>
+                {v === "any" ? "Any fit" : v === "good" ? "Good or strong fit" : "Strong fit only"}
+              </MenuOption>
+            ))
+          }
+        </FilterMenu>
+        <button className={newOnly ? "pill-active" : "pill"} onClick={() => setNewOnly((n) => !n)}>New this week</button>
+        {(activeFilterCount(filters) > 0 || fitFilter !== "any" || newOnly) && (
+          <button
+            className="px-2 text-sm text-slate-500 hover:text-slate-900"
+            onClick={() => {
+              setFilters(NO_FILTERS);
+              setFitFilter("any");
+              setNewOnly(false);
+            }}
+          >
+            Clear all
+          </button>
+        )}
+      </div>
+
       <div className="flex flex-wrap items-center gap-2">
         {(["review", "saved", "all"] as const).map((v) => (
           <button key={v} className={view === v ? "pill-active" : "pill"} onClick={() => { setView(v); setLimit(PAGE); }}>
@@ -222,13 +312,7 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
             <span className={view === v ? "text-white/60" : "text-slate-400"}>{counts[v]}</span>
           </button>
         ))}
-        <span className="mx-1 h-5 w-px bg-slate-200" />
-        <select className="pill appearance-none pr-7" value={fitFilter} onChange={(e) => setFitFilter(e.target.value as FitFilter)} aria-label="Fit">
-          <option value="any">Any fit</option>
-          <option value="good">Good or strong fit</option>
-          <option value="strong">Strong fit only</option>
-        </select>
-        <button className={newOnly ? "pill-active" : "pill"} onClick={() => setNewOnly((n) => !n)}>New this week</button>
+        <span className="text-sm text-slate-500">{visible.length.toLocaleString("en-US")} shown</span>
         <div className="ml-auto flex items-center gap-3">
           <select className="bg-transparent text-sm text-slate-600 outline-none" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
             <option value="fit">Sort: Best fit</option>
@@ -278,10 +362,14 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
                 </p>
               </div>
               <div className="grid grid-cols-2 border-t border-slate-900/5 text-sm text-slate-600">
-                <button className="py-2 hover:bg-white/60" onClick={() => setStatus(m, status === "saved" ? "remove" : "saved")}>
-                  {status === "saved" ? "Saved ✓" : "Save"}
+                <button className="flex items-center justify-center gap-1.5 py-2 hover:bg-white/60" onClick={() => setStatus(m, status === "saved" ? "remove" : "saved")}>
+                  {status === "saved" ? <BookmarkCheck className="h-4 w-4 text-slate-900" /> : <Bookmark className="h-4 w-4" />}
+                  {status === "saved" ? "Saved" : "Save"}
                 </button>
-                <button className="border-l border-slate-900/5 py-2 hover:bg-white/60" onClick={() => setOpen(m)}>Details</button>
+                <button className="flex items-center justify-center gap-1.5 border-l border-slate-900/5 py-2 hover:bg-white/60" onClick={() => setOpen(m)}>
+                  <FileText className="h-4 w-4" />
+                  Details
+                </button>
               </div>
               <div className="flex items-center justify-between gap-2 bg-white px-4 py-3">
                 <div className="flex min-w-0 items-center gap-2">
@@ -289,18 +377,18 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
                   <span className="truncate text-sm font-medium">{m.company}</span>
                 </div>
                 {status === "applied" || status === "interviewing" || status === "offer" ? (
-                  <span className="chip bg-emerald-50 text-emerald-700">✓ Applied</span>
+                  <span className="chip gap-1 bg-emerald-50 text-emerald-700"><Check className="h-3.5 w-3.5" strokeWidth={2.4} />Applied</span>
                 ) : (
                   <div className="flex shrink-0 gap-1.5">
                     <button className="btn-secondary px-3 py-1.5" onClick={() => setStatus(m, status === "skipped" ? "remove" : "skipped")}>
                       {status === "skipped" ? "Undo" : "Pass"}
                     </button>
-                    {isGreenhouse(m) && canAutoApply ? (
+                    {fillable(m) && canAutoApply ? (
                       <button className="btn-primary px-3 py-1.5" disabled={applying[m.key]} onClick={() => applyNow(m)}>
                         {applying[m.key] ? "Applying…" : "Apply now"}
                       </button>
                     ) : (
-                      <a href={safeUrl(m.applyUrl || m.url)} target="_blank" rel="noopener noreferrer" className="btn-primary px-3 py-1.5">Apply ↗</a>
+                      <a href={safeUrl(m.applyUrl || m.url)} target="_blank" rel="noopener noreferrer" className="btn-primary px-3 py-1.5" title="Opens the company's application page">Apply now</a>
                     )}
                   </div>
                 )}

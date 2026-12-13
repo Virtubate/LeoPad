@@ -4,12 +4,12 @@ import { BoardList } from "@/components/BoardList";
 
 const SOURCES = [
   { id: "greenhouse", name: "Greenhouse", note: "LeoPad finds these jobs and applies to them for you." },
-  { id: "lever", name: "Lever", note: "Found and matched. You apply with the job's Apply button for now." },
-  { id: "ashby", name: "Ashby", note: "Found and matched. You apply with the job's Apply button for now." },
+  { id: "lever", name: "Lever", note: "LeoPad finds these jobs and applies to them for you. A few Lever forms show a captcha; those come back to you." },
+  { id: "ashby", name: "Ashby", note: "LeoPad finds these jobs and applies to them for you." },
 ];
 
 const COMING = [
-  { name: "Workday", note: "Used by many large employers. Applying needs an account per company, so it comes after Lever and Ashby." },
+  { name: "Workday", note: "Used by many large employers. Applying needs an account per company, so it comes next." },
   { name: "SmartRecruiters", note: "Public job feed; planned next for finding jobs." },
   { name: "Workable", note: "Public job feed; planned next for finding jobs." },
 ];

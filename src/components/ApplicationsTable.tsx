@@ -5,6 +5,7 @@ import { useMemo, useState, type ComponentProps } from "react";
 import { postJson, safeUrl } from "@/lib/client";
 import { ProofLinks } from "./ApplyActivity";
 import { CompanyAvatar } from "./CompanyAvatar";
+import { ArrowRight, Pencil } from "lucide-react";
 
 export interface ApplicationRow {
   jobKey: string;
@@ -139,12 +140,12 @@ export function ApplicationsTable({ initial }: { initial: ApplicationRow[] }) {
               <span className="hidden w-16 text-sm text-slate-500 sm:block">{r.appliedAt ? date(r.appliedAt) : "—"}</span>
               <Link
                 href={`/inbox?job=${encodeURIComponent(r.jobKey)}`}
-                className={`hidden w-20 text-right text-sm sm:block ${r.emails ? "text-slate-900 hover:underline" : "pointer-events-none text-slate-300"}`}
+                className={`hidden w-24 items-center justify-end gap-1 text-sm sm:flex ${r.emails ? "text-slate-900 hover:underline" : "pointer-events-none text-slate-300"}`}
               >
-                {r.emails} email{r.emails === 1 ? "" : "s"} →
+                {r.emails} email{r.emails === 1 ? "" : "s"} <ArrowRight className="h-3.5 w-3.5" />
               </Link>
-              <button className="w-16 text-right text-xs text-slate-400 hover:text-slate-900" onClick={() => setNoteOpen(noteOpen === r.jobKey ? null : r.jobKey)}>
-                {r.notes ? "Note ✎" : "Add note"}
+              <button className="flex w-20 items-center justify-end gap-1 text-xs text-slate-400 hover:text-slate-900" onClick={() => setNoteOpen(noteOpen === r.jobKey ? null : r.jobKey)}>
+                {r.notes ? <>Note <Pencil className="h-3 w-3" /></> : "Add note"}
               </button>
             </div>
             {(r.proof || noteOpen === r.jobKey) && (

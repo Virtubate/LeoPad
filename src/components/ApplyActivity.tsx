@@ -1,5 +1,6 @@
 import type { AttemptView } from "@/lib/autoapply/store";
 import { safeUrl } from "@/lib/client";
+import { ExternalLink } from "lucide-react";
 
 const ATTEMPT: Record<string, { label: string; className: string }> = {
   submitted: { label: "Submitted", className: "bg-emerald-50 text-emerald-700" },
@@ -26,8 +27,8 @@ export function ProofLinks({ attempt: a }: { attempt: Pick<AttemptView, "id" | "
   return (
     <div className="mt-1 flex flex-wrap gap-3 text-xs font-medium">
       {links.map((l) => (
-        <a key={l.kind} href={`/api/apply/proof/${a.id}/${l.kind}`} target="_blank" rel="noopener noreferrer" className="text-slate-900 hover:underline">
-          {l.label} ↗
+        <a key={l.kind} href={`/api/apply/proof/${a.id}/${l.kind}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-slate-900 hover:underline">
+          {l.label} <ExternalLink className="h-3 w-3" />
         </a>
       ))}
     </div>

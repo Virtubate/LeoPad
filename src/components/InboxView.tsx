@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { timeAgo } from "@/lib/client";
 import { CompanyAvatar } from "./CompanyAvatar";
+import { ExternalLink, X } from "lucide-react";
 
 export interface InboxEmail {
   id: string;
@@ -72,7 +73,7 @@ export function InboxView({ emails, account, initialJob }: { emails: InboxEmail[
         <div className="flex items-center gap-2">
           {job && (
             <button className="pill" onClick={() => setJob(null)}>
-              {emails.find((e) => e.jobKey === job)?.company ?? "One application"} ✕
+              {emails.find((e) => e.jobKey === job)?.company ?? "One application"} <X className="h-3.5 w-3.5" />
             </button>
           )}
           <input className="input w-56 rounded-full py-2" placeholder="Search mail" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -122,7 +123,7 @@ export function InboxView({ emails, account, initialJob }: { emails: InboxEmail[
                   rel="noopener noreferrer"
                   href={`https://mail.google.com/mail/u/${encodeURIComponent(account)}/#search/${encodeURIComponent(`from:${open.fromAddress} subject:"${open.subject}"`)}`}
                 >
-                  Open full email in Gmail ↗
+                  Open full email in Gmail <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
             </article>

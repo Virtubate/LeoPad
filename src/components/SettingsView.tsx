@@ -17,6 +17,7 @@ import { fillFromResume, SECTIONS, sectionOfMissing, type SectionId } from "@/li
 import type { SearchProfile } from "@/lib/types";
 import { AddressInput } from "./AddressInput";
 import { TagInput } from "./TagInput";
+import { ExternalLink } from "lucide-react";
 
 const ROLE_SUGGESTIONS = [
   "Product Owner", "Product Analyst", "Technical Product Analyst", "Business Systems Analyst",
@@ -51,7 +52,9 @@ export function SettingsView(props: {
   application: ApplicationProfile;
   hasResume: boolean;
   autoApply: ReactNode;
-  answers: ReactNode;
+  companyQuestions: ReactNode;
+  commonQuestions: ReactNode;
+  waiting: number;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -61,6 +64,7 @@ export function SettingsView(props: {
   const [search, setSearch] = useState(props.search);
   const [app, setApp] = useState<App>(props.application);
   const [state, setState] = useState<"saved" | "saving" | "error">("saved");
+  const [answersTab, setAnswersTab] = useState<"standard" | "company">(props.waiting > 0 ? "company" : "standard");
   const [error, setError] = useState<string | null>(null);
   const dirty = useRef(false);
   const missing = missingAnswers(app);
@@ -391,7 +395,24 @@ export function SettingsView(props: {
 
         {section === "answers" && (
           <>
-            {props.answers}
+            <div className="mb-7 flex gap-1 rounded-full bg-slate-100 p-1 text-sm w-fit">
+              {(["standard", "company"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setAnswersTab(t)}
+                  className={`flex items-center gap-2 rounded-full px-4 py-1.5 transition ${answersTab === t ? "bg-white font-medium text-slate-950 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
+                >
+                  {t === "standard" ? "Standard questions" : "Company questions"}
+                  {t === "company" && props.waiting > 0 && <span className="chip bg-amber-100 text-amber-800">{props.waiting} waiting</span>}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {section === "answers" && answersTab === "company" && props.companyQuestions}
+        {section === "answers" && answersTab === "standard" && (
+          <>
             <Block title="Standard questions" hint="Asked on most forms.">
               <Grid>
                 {yesNo("standard", "over18", "Are you 18 or older?")}
@@ -410,6 +431,7 @@ export function SettingsView(props: {
                 {select("eeo", "disability", "Disability", EEO_OPTIONS.disability)}
               </Grid>
             </Block>
+            <section className="py-7">{props.commonQuestions}</section>
           </>
         )}
         <p className="mt-6 text-xs text-slate-400">Your answers are stored encrypted and only used to fill in your applications.</p>
@@ -456,7 +478,7 @@ function ResumeBlock({ hasResume, onSkills }: { hasResume: boolean; onSkills: (s
         </button>
         {onFile && (
           <>
-            <a href={`/api/resume?v=${version}`} target="_blank" rel="noreferrer" className="btn-ghost">Open ↗</a>
+            <a href={`/api/resume?v=${version}`} target="_blank" rel="noreferrer" className="btn-ghost">Open <ExternalLink className="h-3.5 w-3.5" /></a>
             <button type="button" className="btn-ghost" onClick={() => setPreview((v) => !v)}>{preview ? "Hide preview" : "Preview"}</button>
           </>
         )}

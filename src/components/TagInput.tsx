@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { X } from "lucide-react";
 
 export function TagInput({
   id,
@@ -38,7 +39,7 @@ export function TagInput({
               className="text-slate-600 hover:text-slate-900"
               onClick={() => onChange(value.filter((v) => v !== tag))}
             >
-              ×
+              <X className="h-3 w-3" strokeWidth={2.2} />
             </button>
           </span>
         ))}

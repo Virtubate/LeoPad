@@ -36,7 +36,7 @@ const RULES: Rule[] = [
   [/salary|compensation|pay expectation/i, (p) => p.preferences.salaryExpectation],
   [/notice period/i, (p) => p.preferences.noticePeriod],
   [/start date(?! (month|year))|available to start|earliest.*start|when can you start/i, (p) => p.preferences.earliestStart],
-  [/current (employer|company)/i, (p) => p.background.currentEmployer],
+  [/current (employer|company)|most recent (employer|company)|most recently worked/i, (p) => p.background.currentEmployer],
   [/current (job )?title|current (role|position)/i, (p) => p.background.currentTitle],
   [/years of (relevant |professional )?experience/i, (p) => p.background.yearsExperience],
   [/how did you (hear|find|learn)|referral source|source of application/i, (p) => p.standard.heardAbout],
@@ -180,6 +180,30 @@ export function chooseOption(answer: string, options: string[]): string | null {
   return contained.length === 1 ? contained[0] : null;
 }
 
+const FILLER = new Set(["to", "of", "in", "at", "for", "with", "and", "or", "this", "that", "be", "we", "our", "have", "has", "will", "would", "any", "if", "currently", "company"]);
+const NEGATION = /\b(not|no|never|without)\b/;
+
+/**
+ * The saved answer to a question worded almost the same way ("Are you legally authorized to work in
+ * the United States?" and "Are you authorized to work in the United States?"). Conservative: most of
+ * the meaningful words must match, and a "not" on one side only rules a match out.
+ */
+export function similarSaved(key: string, savedAnswers: Map<string, string>): string | null {
+  const words = (k: string) => new Set(k.split(" ").filter((w) => w && !FILLER.has(w)));
+  const mine = words(key);
+  if (mine.size < 3) return null;
+  let best: { score: number; answer: string } | null = null;
+  for (const [other, answer] of savedAnswers) {
+    if (NEGATION.test(key) !== NEGATION.test(other)) continue;
+    const theirs = words(other);
+    if (theirs.size < 3) continue;
+    const shared = [...mine].filter((w) => theirs.has(w)).length;
+    const score = shared / new Set([...mine, ...theirs]).size;
+    if (score >= 0.8 && (!best || score > best.score)) best = { score, answer };
+  }
+  return best?.answer ?? null;
+}
+
 /**
  * Answers one form question from the profile, then from the user's own saved answers.
  * Returns null when neither covers it; auto-apply then skips the job rather than guess.
@@ -209,7 +233,7 @@ export function resolveAnswer(
     const accepted = acceptOption(label, question.options);
     if (accepted) return accepted;
   }
-  const saved = savedAnswers.get(questionKey(general)) ?? savedAnswers.get(questionKey(label)) ?? null;
+  const saved = savedAnswers.get(questionKey(general)) ?? savedAnswers.get(questionKey(label)) ?? similarSaved(questionKey(general), savedAnswers);
   // A profile answer that fits none of the form's choices gives way to the user's answer for this exact question.
   for (const candidate of [answer, saved]) {
     if (candidate === null) continue;

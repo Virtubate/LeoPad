@@ -14,7 +14,9 @@ import { getProfile } from "../profiles-store";
 import { LIMITS, reserve } from "../quota";
 import { renderCoverLetterPdf, renderResumePdf } from "../resume-pdf";
 import { tailorForJob } from "../tailoring";
-import { applyGreenhouse, greenhouseIds, precheckGreenhouse, type FillResult } from "./greenhouse";
+import { FORM_SOURCES, formSource } from "../form-sources";
+import { fillForm, precheckForm } from "./forms";
+import type { FillResult } from "./greenhouse";
 import { conflictReason } from "./rules";
 
 export type Mode = "dry_run" | "submit";
@@ -111,7 +113,7 @@ export async function applyToJob(
     return { id, status: "skipped", reason };
   };
   if (!browserAvailable()) return { id: null, status: "skipped", reason: "The browser service isn't set up yet." };
-  if (!greenhouseIds(jobKey)) return { id: null, status: "skipped", reason: "Auto-apply works on Greenhouse jobs for now." };
+  if (!formSource(jobKey)) return { id: null, status: "skipped", reason: "Auto-apply works on Greenhouse, Ashby and Lever jobs." };
   if (!(await acquireLock(`apply:${userId}`, 300))) {
     return { id: null, status: "skipped", reason: "Another application for you is already running." };
   }
@@ -141,7 +143,7 @@ export async function applyToJob(
     if (conflict) return skip(conflict);
 
     const answers = await savedAnswers(userId);
-    const pre = await precheckGreenhouse(jobKey, profile, answers, job.company);
+    const pre = await precheckForm(jobKey, profile, answers, job.company);
     if ("error" in pre) return skip(pre.error);
     const openEnded = pre.unanswered.filter((q) => !q.options.length).map((q) => q.label);
     const drafted = await draftAnswers(userId, job, profile, openEnded);
@@ -176,7 +178,7 @@ export async function applyToJob(
       const context = remote.browser.contexts()[0] ?? (await remote.browser.newContext());
       const page = context.pages()[0] ?? (await context.newPage());
       await page.setViewportSize({ width: 1280, height: 900 }).catch(() => undefined);
-      result = await applyGreenhouse(page, jobKey, {
+      result = await fillForm(page, jobKey, {
         profile,
         savedAnswers: answers,
         company: job.company,
@@ -222,7 +224,7 @@ export async function upNext(
   const verdicts = minVerdict === "strong" ? ["strong"] : ["strong", "good"];
   const rows = await sql<{ job_key: string; title: string; company: string; verdict: string }>(
     `select f.job_key, j.title, j.company, f.verdict from job_fits f
-     join jobs j on j.key = f.job_key and j.active and j.source = 'greenhouse'
+     join jobs j on j.key = f.job_key and j.active and j.source = any($4::text[])
      left join applications a on a.user_id = f.user_id and a.job_key = f.job_key
      left join apply_settings s on s.user_id = f.user_id
      where f.user_id = $1 and f.verdict = any($2::text[])
@@ -235,7 +237,7 @@ export async function upNext(
                                coalesce((select max(q.answered_at) from application_questions q where q.user_id = f.user_id), 'epoch'),
                                coalesce((select p.updated_at from application_profiles p where p.user_id = f.user_id), 'epoch')))))
      order by f.score desc limit $3`,
-    [userId, verdicts, limit],
+    [userId, verdicts, limit, [...FORM_SOURCES]],
   );
   return rows.map((r) => ({ jobKey: r.job_key, title: r.title, company: r.company, verdict: r.verdict }));
 }

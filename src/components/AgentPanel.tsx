@@ -6,12 +6,13 @@ import { useState, type ReactNode } from "react";
 import type { AgentStatus } from "@/lib/agent-status";
 import { postJson } from "@/lib/client";
 import { CompanyAvatar } from "./CompanyAvatar";
+import { ArrowRight, ArrowUp, Check, X } from "lucide-react";
 
 function Heading({ children, href }: { children: ReactNode; href?: string }) {
   return (
     <div className="mb-3 flex items-center justify-between">
       <h3 className="eyebrow">{children}</h3>
-      {href && <Link href={href} className="text-slate-400 hover:text-slate-900" aria-label="Open">→</Link>}
+      {href && <Link href={href} className="text-slate-400 hover:text-slate-900" aria-label="Open"><ArrowRight className="h-4 w-4" /></Link>}
     </div>
   );
 }
@@ -133,7 +134,7 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
                     onClick={() => act(`skip-${j.jobKey}`, "/api/applications", { jobKey: j.jobKey, status: "skipped" })}
                     className="text-slate-300 opacity-0 transition hover:text-slate-900 group-hover:opacity-100"
                   >
-                    ×
+                    <X className="h-4 w-4" />
                   </button>
                 </li>
               ))}
@@ -221,7 +222,7 @@ function AskBox() {
           {last.reply && <p>{last.reply}</p>}
           {last.done.length > 0 && (
             <ul className="mt-1 space-y-0.5 text-xs text-slate-500">
-              {last.done.map((d, i) => <li key={i}>✓ {d}</li>)}
+              {last.done.map((d, i) => <li key={i} className="flex items-start gap-1.5"><Check className="mt-0.5 h-3 w-3 shrink-0" strokeWidth={2.5} />{d}</li>)}
             </ul>
           )}
         </div>
@@ -242,7 +243,7 @@ function AskBox() {
           }}
         />
         <button type="button" onClick={send} disabled={busy || !text.trim()} aria-label="Send" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-950 text-white disabled:bg-slate-300">
-          {busy ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : "↑"}
+          {busy ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <ArrowUp className="h-4 w-4" strokeWidth={2.2} />}
         </button>
       </div>
     </div>

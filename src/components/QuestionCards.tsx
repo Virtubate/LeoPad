@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson } from "@/lib/client";
+import { ChevronRight } from "lucide-react";
 
 export interface Question {
   id: string;
@@ -29,21 +30,47 @@ export interface Item {
 
 const named = (label: string, company: string | null) => label.replaceAll("[Company]", company ?? "the company");
 
-/** Questions forms asked: open ones in one card per company, then saved answers and the shared bank. */
-export function QuestionCards({ questions, bank }: { questions: Question[]; bank: BankQuestion[] }) {
+/**
+ * "company": questions forms asked, open ones in one card per company, then the saved answers.
+ * "bank": questions other forms often ask, to answer ahead.
+ */
+export function QuestionCards({ questions, bank, part }: { questions: Question[]; bank: BankQuestion[]; part: "company" | "bank" }) {
   const open = questions.filter((q) => q.answer === null);
   const answered = questions.filter((q) => q.answer !== null);
   const byCompany = new Map<string, Question[]>();
   for (const q of open) byCompany.set(q.company ?? "Other", [...(byCompany.get(q.company ?? "Other") ?? []), q]);
   const toItem = (q: Question): Item => ({ target: { id: q.id }, label: named(q.label, q.company), options: q.options, answer: q.answer ?? "" });
 
+  if (part === "bank") {
+    return bank.length > 0 ? (
+      <AnswerCard
+        title="Questions forms often ask"
+        subtitle={`${bank.length} questions other forms have asked. Answer ahead so no job waits.`}
+        items={bank.map((b) => ({
+          target: { key: b.key },
+          label: named(b.label, null),
+          options: b.options,
+          answer: "",
+          note: b.timesAsked > 1 ? `Asked ${b.timesAsked} times` : undefined,
+        }))}
+        collapsible
+      />
+    ) : null;
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
+      {byCompany.size === 0 && answered.length === 0 && (
+        <p className="rounded-2xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+          No company questions yet. When a form asks something your profile doesn&apos;t cover, it shows up here.
+        </p>
+      )}
       {byCompany.size > 0 && (
         <div>
-          <h2 className="font-semibold">Waiting on you</h2>
-          <p className="text-sm text-slate-600">
-            These jobs are on hold until you answer. Answers are saved for every company that asks the same question.
+          <h3 className="font-display text-xl">Waiting on you</h3>
+          <p className="mt-1 text-sm text-slate-500">
+            These applications are on hold until you answer. Each answer is saved and reused for any company that asks the
+            same or a very similar question.
           </p>
           <div className="mt-3 grid items-start gap-4 lg:grid-cols-2">
             {[...byCompany].map(([company, qs]) => (
@@ -52,30 +79,13 @@ export function QuestionCards({ questions, bank }: { questions: Question[]; bank
           </div>
         </div>
       )}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        {answered.length > 0 && (
-          <AnswerCard
-            title="Your saved answers"
-            subtitle={`${answered.length} answers reused on every form that asks`}
-            items={answered.map(toItem)}
-            collapsible
-          />
-        )}
-        {bank.length > 0 && (
-          <AnswerCard
-            title="Most common questions"
-            subtitle={`${bank.length} questions other forms have asked. Answer ahead so no job waits.`}
-            items={bank.map((b) => ({
-              target: { key: b.key },
-              label: named(b.label, null),
-              options: b.options,
-              answer: "",
-              note: b.timesAsked > 1 ? `Asked ${b.timesAsked} times` : undefined,
-            }))}
-            collapsible
-          />
-        )}
-      </div>
+      {answered.length > 0 && (
+        <div>
+          <h3 className="font-display text-xl">Saved answers</h3>
+          <p className="mt-1 mb-3 text-sm text-slate-500">Reused automatically on every form that asks the same or a very similar question.</p>
+          <AnswerCard title="Your answers" subtitle={`${answered.length} saved`} items={answered.map(toItem)} collapsible />
+        </div>
+      )}
     </div>
   );
 }
@@ -117,7 +127,7 @@ function AnswerCard({
           onClick={() => collapsible && setExpanded((e) => !e)}
         >
           <h3 className="font-semibold">
-            {collapsible && <span className="mr-1 inline-block w-3 text-slate-400">{expanded ? "▾" : "▸"}</span>}
+            {collapsible && <span className="mr-1 inline-block w-3 text-slate-400"><ChevronRight className={`inline h-3.5 w-3.5 transition ${expanded ? "rotate-90" : ""}`} /></span>}
             {title}
           </h3>
           <p className="text-xs text-slate-500">{subtitle}</p>

@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "./db";
 import { filterReason, rankJobs, roleKey } from "./match";
+import { salaryRange } from "./salary";
 import type { Requirement, Verdict } from "./fit";
 import type { Job, SearchProfile, Sponsorship } from "./types";
 
@@ -121,6 +122,10 @@ export interface MatchView {
   matchedSkills: string[];
   sponsorship: Sponsorship;
   notes: string[];
+  remote: boolean;
+  /** Fewest years of experience the posting asks for, or null when it doesn't say. */
+  years: number | null;
+  pay: { min: number; max: number } | null;
   status: string | null;
   appliedToRepost: string | null;
   fit: { score: number; verdict: Verdict; summary: string; requirements: Requirement[]; gaps: string[]; sample: boolean } | null;
@@ -132,11 +137,14 @@ export async function listMatches(userId: string): Promise<MatchView[]> {
     location: string; compensation: string; posted_at: Date | null; first_seen_at: Date; score: number;
     matched_skills: string[]; sponsorship: Sponsorship; notes: string[]; status: string | null;
     fit_score: number | null; verdict: Verdict | null; summary: string | null; requirements: Requirement[] | null;
-    gaps: string[] | null; fit_model: string | null;
+    gaps: string[] | null; fit_model: string | null; remote: boolean; years: number | null;
   }>(
     `select j.key, j.title, j.company, j.url, j.apply_url, m.locations, j.location, j.compensation, j.posted_at,
             j.first_seen_at, m.score, m.matched_skills, m.sponsorship, m.notes, a.status,
-            f.score as fit_score, f.verdict, f.summary, f.requirements, f.gaps, f.model as fit_model
+            f.score as fit_score, f.verdict, f.summary, f.requirements, f.gaps, f.model as fit_model, j.remote,
+            (select min(x[1]::int) from regexp_matches(left(j.description, 20000),
+               '(\\d{1,2})\\s*\\+?\\s*(?:-\\s*\\d{1,2}\\s*)?\\+?\\s*years?\\s+(?:of\\s+)?(?:[a-z-]+\\s+){0,3}experience', 'gi') x
+             where x[1]::int between 1 and 20) as years
      from matches m
      join jobs j on j.key = m.job_key and j.active
      left join applications a on a.user_id = m.user_id and a.job_key = m.job_key
@@ -178,6 +186,9 @@ export async function listMatches(userId: string): Promise<MatchView[]> {
       matchedSkills: r.matched_skills,
       sponsorship: r.sponsorship,
       notes: r.notes,
+      remote: r.remote,
+      years: r.years,
+      pay: salaryRange(r.compensation),
       status: r.status,
       appliedToRepost:
         earlier && earlier.job_key !== r.key && earlier.applied_at ? new Date(earlier.applied_at).toISOString() : null,

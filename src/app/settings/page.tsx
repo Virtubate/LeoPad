@@ -53,7 +53,9 @@ export default async function SettingsPage() {
               <AiConsentToggle enabled={consented} />
             </>
           }
-          answers={<QuestionCards questions={questions} bank={bank} />}
+          companyQuestions={<QuestionCards questions={questions} bank={bank} part="company" />}
+          commonQuestions={<QuestionCards questions={questions} bank={bank} part="bank" />}
+          waiting={questions.filter((q) => q.answer === null).length}
         />
       </Suspense>
     </div>

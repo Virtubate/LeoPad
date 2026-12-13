@@ -54,7 +54,7 @@ Actions (JSON objects):
 
 Rules:
 - Only use actions the user clearly asked for. If they only ask a question, answer it from the status below with no actions.
-- If the request needs something not in the list (writing emails, changing answers, applying on non-Greenhouse sites), say so plainly and suggest the closest thing you can do.
+- If the request needs something not in the list (writing emails, changing answers, applying on sites other than Greenhouse, Ashby and Lever), say so plainly and suggest the closest thing you can do.
 - Reply in one or two short, plain sentences, first person, no dashes, no exclamation marks. Say what you did or will do.
 
 Return only JSON: {"reply":"...","actions":[...]}`;

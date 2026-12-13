@@ -2,6 +2,7 @@ import "server-only";
 import { getApplySettings } from "./autoapply/store";
 import { sql } from "./db";
 import { buildFitMessages, parseFitReview, sampleFitReview, type FitReview } from "./fit";
+import { FORM_SOURCES } from "./form-sources";
 import { callOpenRouter, openRouterConfig } from "./openrouter";
 import { redactContact } from "./privacy";
 import { hasAiConsent } from "./profiles-store";
@@ -33,8 +34,8 @@ async function pendingKeys(userId: string, limit: number): Promise<string[]> {
        order by m.score desc limit ${REVIEW_POOL}
      ) p
      where not exists (select 1 from job_fits f where f.user_id = $1 and f.job_key = p.job_key)
-     order by (p.source = 'greenhouse') desc, p.score desc limit $2`,
-    [userId, limit],
+     order by (p.source = any($3::text[])) desc, p.score desc limit $2`,
+    [userId, limit, [...FORM_SOURCES]],
   );
   return rows.map((r) => r.job_key);
 }
@@ -113,14 +114,14 @@ export async function reviewSummary(userId: string, minVerdict: string): Promise
   const verdicts = minVerdict === "strong" ? ["strong"] : ["strong", "good"];
   const [row] = await sql<ReviewSummary>(
     `select count(*)::int as reviewed,
-       (count(*) filter (where f.verdict = any($2::text[]) and j.active and j.source = 'greenhouse'
+       (count(*) filter (where f.verdict = any($2::text[]) and j.active and j.source = any($3::text[])
                            and (a.status is null or a.status = 'saved')))::int as queued,
-       (count(*) filter (where f.verdict = any($2::text[]) and j.active and j.source <> 'greenhouse'
+       (count(*) filter (where f.verdict = any($2::text[]) and j.active and not j.source = any($3::text[])
                            and (a.status is null or a.status = 'saved')))::int as manual
      from job_fits f join jobs j on j.key = f.job_key
      left join applications a on a.user_id = f.user_id and a.job_key = f.job_key
      where f.user_id = $1`,
-    [userId, verdicts],
+    [userId, verdicts, [...FORM_SOURCES]],
   );
   return row ?? { reviewed: 0, queued: 0, manual: 0 };
 }

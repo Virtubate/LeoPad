@@ -131,7 +131,7 @@ export function AutoApplySettings({ initial, ready }: { initial: Settings; ready
       <p className="text-sm text-slate-600">
         LeoPad applies on its own to jobs whose fit review is good or strong, fills the form from these answers, and
         submits. Jobs that ask something your answers don&apos;t cover, don&apos;t sponsor visas, or don&apos;t match your
-        work arrangements are skipped. Greenhouse jobs only for now.
+        work arrangements are skipped. Works on Greenhouse, Ashby and Lever jobs.
       </p>
       {ready && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{ready}</p>}
       <label className="flex items-center gap-3 text-sm">

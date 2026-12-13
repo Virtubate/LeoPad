@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson, safeUrl } from "@/lib/client";
 import type { ResumeEntry, TailoredDocument } from "@/lib/tailor";
+import { ExternalLink } from "lucide-react";
 
 interface Version {
   id: string;
@@ -145,7 +146,7 @@ export function TailorView(props: {
                     <button className="btn-secondary" onClick={() => print("letter")}>Save cover letter as PDF</button>
                   )}
                   <a href={safeUrl(props.applyUrl)} target="_blank" rel="noopener noreferrer" className="btn-primary">
-                    Open application ↗
+                    Open application <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 </div>
                 <p className="hint mt-3">In the print dialog, choose &quot;Save as PDF&quot;.</p>
