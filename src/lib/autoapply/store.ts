@@ -70,7 +70,14 @@ export interface AttemptView {
   hasFormScreenshot: boolean;
   hasResume: boolean;
   hasCoverLetter: boolean;
+  /** What tailoring changed in the resume that was sent, or null when the original went out. */
+  tailoring: Tailoring | null;
   createdAt: string;
+}
+
+export interface Tailoring {
+  changes: string[];
+  edits: { where: string; before: string; after: string }[];
 }
 
 export type ProofKind = "confirmation" | "form" | "resume" | "cover-letter";
@@ -95,19 +102,21 @@ export async function listAttempts(userId: string, limit = 40): Promise<AttemptV
   const rows = await sql<{
     id: string; job_key: string; title: string | null; company: string | null; url: string | null; mode: string; status: string;
     reason: string; answers: { label: string; value: string }[] | null; has_screenshot: boolean; created_at: Date;
-    has_form: boolean; has_resume: boolean; has_cover: boolean;
+    has_form: boolean; has_resume: boolean; has_cover: boolean; tailoring: Tailoring | null;
   }>(
     `select t.id, t.job_key, j.title, j.company, j.url, t.mode, t.status, t.reason, t.answers,
             t.screenshot is not null as has_screenshot, t.created_at, t.form_screenshot is not null as has_form,
-            coalesce(length(t.resume_pdf), 0) > 0 as has_resume, coalesce(length(t.cover_letter_pdf), 0) > 0 as has_cover
+            coalesce(length(t.resume_pdf), 0) > 0 as has_resume, coalesce(length(t.cover_letter_pdf), 0) > 0 as has_cover,
+            case when d.id is not null then jsonb_build_object('changes', coalesce(d.content->'changes', '[]'), 'edits', coalesce(d.content->'edits', '[]')) end as tailoring
      from apply_attempts t left join jobs j on j.key = t.job_key
+     left join tailored_documents d on d.id = t.tailored_document_id
      where t.user_id = $1 order by t.created_at desc limit $2`,
     [userId, limit],
   );
   return rows.map((r) => ({
     id: r.id, jobKey: r.job_key, title: r.title ?? r.job_key, company: r.company ?? "", url: r.url ?? "",
     mode: r.mode, status: r.status, reason: r.reason, answers: r.answers ?? [], hasScreenshot: r.has_screenshot,
-    hasFormScreenshot: r.has_form, hasResume: r.has_resume, hasCoverLetter: r.has_cover,
+    hasFormScreenshot: r.has_form, hasResume: r.has_resume, hasCoverLetter: r.has_cover, tailoring: r.tailoring,
     createdAt: new Date(r.created_at).toISOString(),
   }));
 }

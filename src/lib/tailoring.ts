@@ -5,7 +5,7 @@ import { callOpenRouter, openRouterConfig, OutOfCreditsError } from "./openroute
 import { contactLine, redactContact } from "./privacy";
 import { getProfile, hasAiConsent } from "./profiles-store";
 import { LIMITS, release, reserve } from "./quota";
-import { buildMessages, keepVerbatim, parseTailoredDocument, resumeHeader, sampleTailoring, type TailoredDocument } from "./tailor";
+import { buildMessages, checkWording, parseTailoredDocument, resumeHeader, sampleTailoring, tailoredHeader, type TailoredDocument } from "./tailor";
 
 export type TailorResult =
   | { ok: true; id: string; doc: TailoredDocument; model: string }
@@ -47,21 +47,23 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
       console.error("tailoring failed:", e instanceof Error ? e.message : e);
       doc = null;
     }
-    const checked = doc && keepVerbatim(doc, resumeText);
+    const checked = doc && checkWording(doc, resumeText);
     if (!checked) {
       await release(userId, "tailor", 1);
-      return fail(502, doc ? "The AI changed the wording of your resume, so LeoPad didn't use it. Try again." : failure);
+      return fail(502, doc ? "The AI changed too much of your resume, so LeoPad didn't use it. Try again." : failure);
     }
     doc = checked.doc;
-    if (checked.removed > 0) doc.changes.push(`Left out ${checked.removed} line${checked.removed === 1 ? "" : "s"} the AI reworded instead of copying.`);
   } else if (process.env.NODE_ENV !== "production") {
     model = "sample";
     doc = sampleTailoring(input, [...(profile?.coreSkills ?? []), ...(profile?.secondarySkills ?? [])]);
   } else {
     return fail(503, "Resume tailoring isn't set up yet.");
   }
-  doc.header = resumeHeader(resumeText, input.fullName);
-  if (!doc.header.contact) doc.header.contact = contactLine(resumeText);
+  const original = resumeHeader(resumeText, input.fullName);
+  if (!original.contact) original.contact = contactLine(resumeText);
+  const { header, edit } = tailoredHeader(original, doc.header.tagline, resumeText);
+  doc.header = header;
+  if (edit) doc.edits = [edit, ...(doc.edits ?? [])];
 
   const id = randomUUID();
   await sql(

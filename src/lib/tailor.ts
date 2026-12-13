@@ -7,6 +7,8 @@ export interface ResumeEntry {
   text: string;
   date: string;
   bullet: boolean;
+  /** The resume's original line when this one was reworded for the job. */
+  from?: string;
 }
 
 /** A job or a degree: title and dates on one line, then a subtitle (company, school, place), then its lines. */
@@ -24,9 +26,17 @@ export interface ResumeSection {
   roles: ResumeRole[];
 }
 
+/** One wording change made for the job, shown to the user next to the application. */
+export interface TailorEdit {
+  where: string;
+  before: string;
+  after: string;
+}
+
 /**
- * The candidate's own resume with its sections, lines and wording kept, reordered for one job.
- * Version 1 documents (rewritten by the model) are no longer produced.
+ * The candidate's own resume and layout for one job: the most relevant lines first, a tagline and
+ * summary aimed at the job, and a few bullets reworded in the posting's terms (listed in `edits`).
+ * Version 1 documents (fully rewritten by the model) are no longer produced.
  */
 export interface TailoredDocument {
   version: 2;
@@ -34,7 +44,19 @@ export interface TailoredDocument {
   sections: ResumeSection[];
   coverLetter: string;
   changes: string[];
+  edits?: TailorEdit[];
 }
+
+/** Most bullets reworded per resume; the rest stay word for word so it still reads as the candidate's. */
+export const MAX_REWORDED = 5;
+
+/** Words that make writing read as machine-made. Rewordings and cover letters must avoid them. */
+export const BANNED_WORDS = [
+  "excited", "thrilled", "passionate", "eager", "delighted", "leverage", "leveraged", "leveraging", "proven track record",
+  "dynamic", "synergy", "fast-paced", "cutting-edge", "seamless", "seamlessly", "robust", "spearheaded", "i am confident",
+  "perfect fit", "unique blend", "deeply", "resonate", "utilize", "utilized", "streamlined", "orchestrated", "pivotal",
+  "meticulous", "showcasing", "adept", "holistic", "innovative", "transformative", "empower", "foster", "fostered",
+];
 
 export interface TailorInput {
   resumeText: string;
@@ -49,27 +71,33 @@ const MAX_RESUME_CHARS = 20_000;
 export function buildMessages(input: TailorInput): ChatMessage[] {
   const system = [
     "You prepare a candidate's own resume for one job application, and write a short cover letter.",
+    "Recruiters reject resumes that read as AI-written, so most of the resume stays in the candidate's own words. Make a few targeted changes where they matter most for this job.",
     "",
-    "The resume: keep the candidate's words. Recruiters reject resumes that read as AI-written.",
-    "- Copy every piece of text exactly as it appears in the resume, word for word. Only join lines that were wrapped and fix spacing.",
-    "- Never reword, shorten, merge, summarize or add anything. Never add employers, titles, dates, degrees, skills, tools or numbers.",
-    "- Keep every section, in the resume's order, and every job and degree, in the resume's order.",
-    "- Within each job, put the lines most relevant to this posting and the focus role first. You may leave out at most one line per job, and only if it has nothing to do with the posting.",
-    "- Within skill groups and lists of lines (such as projects or solutions), put the most relevant first.",
+    "What you may change:",
+    "- The tagline (the short line under the name): rewrite it for this job, in the same style and length as the original, using only roles, skills and domains the resume shows.",
+    "- The summary paragraph, if the resume has one: rewrite it for this job in the same voice as the original (if it has no \"I\", don't add one), same length or shorter, using only facts and numbers from the resume.",
+    `- Reword 3 to ${MAX_REWORDED} bullets in total (fewer only if the posting and resume share almost no work), choosing the ones where the posting's own terms describe work the candidate actually did. Use the posting's words for that same work. Keep every fact, tool, number and result of the original; add nothing new; keep the same length or shorter; start with a past-tense verb like the original. For each reworded bullet, put the original line, copied exactly, in "from".`,
+    "- Order: within each job put the lines most relevant to this posting and the focus role first; you may leave out at most one line per job, and only if it has nothing to do with the posting. Within skill groups and lists, put the most relevant first.",
+    "",
+    "What you must keep exactly:",
+    "- Every other line, word for word. Only join lines that were wrapped and fix spacing.",
+    "- Every section in the resume's order, every job and degree in the resume's order, with titles, dates, companies and schools exactly as written.",
+    "- Never add employers, titles, dates, degrees, certifications, skills, tools or numbers the resume doesn't have.",
     "- A line that starts with a short phrase followed by a colon (\"Order to Cash (O2C): Redesigned ...\") has that phrase as its lead, without the colon.",
-    "- Leave out the name, the tagline under the name and the contact line; they are added separately.",
+    "- Leave out the name and the contact line; they are added separately.",
     "",
-    "The cover letter: write it the way the candidate would, in plain, correct English.",
+    "Writing rules for everything you write or reword: plain, correct English; short, direct sentences; no dashes used as punctuation; no exclamation marks;",
+    `none of these words: ${BANNED_WORDS.join(", ")}.`,
+    "",
+    "The cover letter: write it the way the candidate would.",
     "- 180 to 250 words, three or four short paragraphs. Start with \"Dear Hiring Team,\" and end with \"Sincerely,\" and the candidate's name on the next line.",
     "- Name two or three specific things the posting asks for and answer each with a specific fact from the resume, using the resume's numbers exactly.",
-    "- Short, direct sentences. No dashes used as punctuation, no lists, no exclamation marks.",
-    "- None of these: excited, thrilled, passionate, eager, delighted, leverage, proven track record, dynamic, synergy, fast-paced, cutting-edge, seamless, robust, spearheaded, I am confident, perfect fit, unique blend, deeply, resonate.",
-    "- Only claim what the resume supports, and don't point out tools or skills the candidate lacks.",
+    "- No lists. Only claim what the resume supports, and don't point out tools or skills the candidate lacks.",
     "",
     "Reply with one JSON object and nothing else:",
-    '{"sections": [{"title": string, "paragraphs": string[], "entries": [Entry], "roles": [{"title": string, "dates": string, "subtitle": string, "entries": [Entry]}]}],',
-    ' "coverLetter": string (paragraphs separated by blank lines), "changes": string[] (2-4 short notes on what you moved up and why)}',
-    'Entry is {"lead": string, "text": string, "date": string, "bullet": boolean}: "date" is a year or date printed at the end of the line (certifications), "bullet" is whether the resume shows it as a bullet.',
+    '{"tagline": string, "sections": [{"title": string, "paragraphs": string[], "entries": [Entry], "roles": [{"title": string, "dates": string, "subtitle": string, "entries": [Entry]}]}],',
+    ' "coverLetter": string (paragraphs separated by blank lines), "changes": string[] (2-4 short notes on what you changed and why)}',
+    'Entry is {"lead": string, "text": string, "date": string, "bullet": boolean, "from": string}: "date" is a year or date printed at the end of the line (certifications), "bullet" is whether the resume shows it as a bullet, "from" is the original line when you reworded it and "" otherwise.',
     "Use paragraphs for prose (a summary), entries for skill groups and plain lists, roles for jobs and degrees. Leave unused keys as empty arrays.",
   ].join("\n");
   const user = [
@@ -80,7 +108,7 @@ export function buildMessages(input: TailorInput): ChatMessage[] {
     "Job description:",
     input.job.description.slice(0, MAX_JOB_CHARS),
     "",
-    "Candidate resume (copy its text exactly):",
+    "Candidate resume:",
     input.resumeText.slice(0, MAX_RESUME_CHARS),
   ].join("\n");
   return [
@@ -104,10 +132,11 @@ function list<T>(value: unknown, max: number, read: (v: Record<string, unknown>)
 function entry(v: Record<string, unknown>): ResumeEntry | null {
   const text = str(v.text, 1500);
   const lead = str(v.lead, 120).replace(/:$/, "");
-  return text || lead ? { lead, text, date: str(v.date, 40), bullet: v.bullet === true } : null;
+  const from = str(v.from, 1500);
+  return text || lead ? { lead, text, date: str(v.date, 40), bullet: v.bullet === true, ...(from && { from }) } : null;
 }
 
-/** Parses the model's reply, or returns null if it isn't usable. Wording is checked separately by keepVerbatim. */
+/** Parses the model's reply, or returns null if it isn't usable. Wording is checked separately by checkWording. */
 export function parseTailoredDocument(reply: string): TailoredDocument | null {
   const start = reply.indexOf("{");
   const end = reply.lastIndexOf("}");
@@ -136,7 +165,7 @@ export function parseTailoredDocument(reply: string): TailoredDocument | null {
   if (!sections.some((s) => s.roles.length)) return null;
   return {
     version: 2,
-    header: { name: "", tagline: "", contact: "" },
+    header: { name: "", tagline: str(raw.tagline, 200), contact: "" },
     sections,
     coverLetter: typeof raw.coverLetter === "string" ? plainLetter(raw.coverLetter.slice(0, 4000)) : "",
     changes: Array.isArray(raw.changes) ? raw.changes.map((c) => str(c, 300)).filter(Boolean).slice(0, 6) : [],
@@ -157,29 +186,100 @@ function squash(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+const numbersIn = (text: string) => new Set(text.match(/\d[\d,.]*/g)?.map(cleanNumber).filter(Boolean) ?? []);
+const usesBannedWord = (text: string) => {
+  const t = ` ${text.toLowerCase().replace(/[^a-z0-9' -]/g, " ")} `;
+  return BANNED_WORDS.some((w) => t.includes(` ${w} `));
+};
+
+/** A rewording keeps the original's numbers and adds none, stays about as long, and avoids machine-sounding words. */
+export function acceptableRewording(before: string, after: string): boolean {
+  if (!after.trim() || usesBannedWord(after) || /[—–]| - /.test(after)) return false;
+  if (after.length > before.length * 1.3 + 20) return false;
+  const original = numbersIn(before);
+  return [...numbersIn(after)].every((n) => original.has(n));
+}
+
 /**
- * Removes anything the model reworded instead of copying from the resume, and returns how many
- * pieces were removed. A document missing most of the resume is not usable (null).
+ * Keeps the resume in the candidate's words except for the allowed targeted changes. Lines copied
+ * from the resume pass; a reworded bullet passes if its original ("from") is in the resume and the
+ * rewording is acceptable, otherwise it goes back to the original; anything else invented is removed.
+ * Returns null when most of the resume is missing.
  */
-export function keepVerbatim(doc: TailoredDocument, resumeText: string): { doc: TailoredDocument; removed: number } | null {
+export function checkWording(doc: TailoredDocument, resumeText: string): { doc: TailoredDocument; removed: number } | null {
   const source = squash(resumeText);
   const found = (text: string) => !text || source.includes(squash(text));
+  const resumeNumbers = numbersIn(resumeText);
+  const edits: TailorEdit[] = [];
   let kept = 0;
   let removed = 0;
-  const check = (ok: boolean) => (ok ? kept++ : removed++, ok);
-  const entries = (list: ResumeEntry[]) => list.filter((e) => check(found(e.lead) && found(e.text) && found(e.date)));
+
+  const fix = (e: ResumeEntry, where: string): ResumeEntry | null => {
+    const line = [e.lead, e.text].filter(Boolean).join(": ");
+    if (found(e.lead) && found(e.text) && found(e.date)) {
+      kept++;
+      return { lead: e.lead, text: e.text, date: e.date, bullet: e.bullet };
+    }
+    if (e.from && found(e.from) && e.bullet) {
+      kept++;
+      if (edits.length < MAX_REWORDED && acceptableRewording(e.from, line)) {
+        edits.push({ where, before: e.from, after: line });
+        return { ...e, from: e.from };
+      }
+      const lead = e.lead && e.from.startsWith(e.lead) ? e.lead : "";
+      return { lead, text: lead ? e.from.slice(lead.length).replace(/^\s*:\s*/, "") : e.from, date: e.date, bullet: e.bullet };
+    }
+    removed++;
+    return null;
+  };
+
   const sections = doc.sections
     .map((s) => ({
       title: s.title,
-      paragraphs: s.paragraphs.filter((p) => check(found(p))),
-      entries: entries(s.entries),
+      paragraphs: s.paragraphs.filter((p) => {
+        if (found(p)) return (kept++, true);
+        const ok = p.length <= 900 && !usesBannedWord(p) && !/[—–]/.test(p) && [...numbersIn(p)].every((n) => resumeNumbers.has(n));
+        if (ok) edits.push({ where: s.title || "Summary", before: sectionText(resumeText, s.title), after: p });
+        else removed++;
+        return ok;
+      }),
+      entries: s.entries.map((e) => fix(e, s.title)).filter((e): e is ResumeEntry => e !== null),
       roles: s.roles
-        .filter((r) => check(found(r.title) && found(r.dates) && found(r.subtitle)))
-        .map((r) => ({ ...r, entries: entries(r.entries) })),
+        .filter((r) => (found(r.title) && found(r.dates) && found(r.subtitle) ? (kept++, true) : (removed++, false)))
+        .map((r) => ({ ...r, entries: r.entries.map((e) => fix(e, r.subtitle ? `${r.title}, ${r.subtitle}` : r.title)).filter((e): e is ResumeEntry => e !== null) })),
     }))
     .filter((s) => s.paragraphs.length || s.entries.length || s.roles.length);
   if (kept === 0 || removed > kept / 4) return null;
-  return { doc: { ...doc, sections }, removed };
+  return { doc: { ...doc, sections, edits }, removed };
+}
+
+/** The prose under a section heading of the resume text, up to the next all-caps heading. */
+function sectionText(resumeText: string, title: string): string {
+  const lines = resumeText.split("\n").map((l) => l.trim());
+  const start = lines.findIndex((l) => title && l.toLowerCase() === title.trim().toLowerCase());
+  if (start < 0) return "";
+  const body: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^[^a-z]{4,}$/.test(line) && /[A-Z]/.test(line)) break;
+    if (line) body.push(line);
+  }
+  return body.join(" ").slice(0, 1500);
+}
+
+/**
+ * The header for the tailored resume: name and contact line exactly as written, and the job-specific
+ * tagline when it is short, plain and claims no number the resume doesn't have.
+ */
+export function tailoredHeader(original: TailoredDocument["header"], tagline: string, resumeText: string): { header: TailoredDocument["header"]; edit: TailorEdit | null } {
+  const resumeNumbers = numbersIn(resumeText);
+  const ok =
+    tagline &&
+    squash(tagline) !== squash(original.tagline) &&
+    tagline.length <= Math.max(140, original.tagline.length * 1.3) &&
+    !usesBannedWord(tagline) &&
+    [...numbersIn(tagline)].every((n) => resumeNumbers.has(n));
+  if (!ok || !original.tagline) return { header: original, edit: null };
+  return { header: { ...original, tagline }, edit: { where: "Tagline", before: original.tagline, after: tagline } };
 }
 
 const CONTACT = /@|\+?\d[\d\s().-]{7,}\d|linkedin\.com|github\.com|https?:\/\//i;

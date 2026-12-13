@@ -204,7 +204,7 @@ function Entries({ entries }: { entries: ResumeEntry[] }) {
       {entries.map((e, i) => (
         <li key={i} className={e.bullet ? "ml-7 list-disc" : "list-none"}>
           <div className="flex justify-between gap-4">
-            <span>
+            <span className={e.from ? "rounded bg-amber-50 px-1" : undefined} title={e.from ? `Reworded for this job. Original: ${e.from}` : undefined}>
               {e.lead && <strong>{e.lead}: </strong>}
               {e.text}
             </span>

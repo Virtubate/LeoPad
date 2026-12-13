@@ -1,6 +1,7 @@
 import type { AttemptView } from "@/lib/autoapply/store";
 import { safeUrl } from "@/lib/client";
 import { ExternalLink } from "lucide-react";
+import { ResumeChanges } from "./ResumeChanges";
 
 const ATTEMPT: Record<string, { label: string; className: string }> = {
   submitted: { label: "Submitted", className: "bg-emerald-50 text-emerald-700" },
@@ -13,7 +14,7 @@ const ATTEMPT: Record<string, { label: string; className: string }> = {
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-export function ProofLinks({ attempt: a }: { attempt: Pick<AttemptView, "id" | "hasResume" | "hasCoverLetter" | "hasFormScreenshot" | "hasScreenshot" | "status"> }) {
+export function ProofLinks({ attempt: a }: { attempt: Pick<AttemptView, "id" | "hasResume" | "hasCoverLetter" | "hasFormScreenshot" | "hasScreenshot" | "status" | "tailoring"> }) {
   const links = [
     a.hasResume && { kind: "resume", label: "Resume sent" },
     a.hasCoverLetter && { kind: "cover-letter", label: "Cover letter sent" },
@@ -25,12 +26,13 @@ export function ProofLinks({ attempt: a }: { attempt: Pick<AttemptView, "id" | "
   ].filter((l): l is { kind: string; label: string } => Boolean(l));
   if (!links.length) return null;
   return (
-    <div className="mt-1 flex flex-wrap gap-3 text-xs font-medium">
+    <div className="mt-1 flex flex-wrap items-start gap-3 text-xs font-medium">
       {links.map((l) => (
         <a key={l.kind} href={`/api/apply/proof/${a.id}/${l.kind}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-slate-900 hover:underline">
           {l.label} <ExternalLink className="h-3 w-3" />
         </a>
       ))}
+      {a.hasResume && <ResumeChanges tailoring={a.tailoring} />}
     </div>
   );
 }

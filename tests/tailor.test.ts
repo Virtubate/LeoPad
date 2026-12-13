@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildMessages,
-  keepVerbatim,
+  acceptableRewording,
+  checkWording,
   parseTailoredDocument,
   resumeHeader,
   sampleTailoring,
+  tailoredHeader,
   unverifiedNumbers,
 } from "@/lib/tailor";
 
@@ -62,21 +64,72 @@ describe("parseTailoredDocument", () => {
   });
 });
 
-describe("keepVerbatim", () => {
+describe("checkWording", () => {
+  const O2C = "Order to Cash (O2C): Redesigned the invoicing dataflow, reducing invoice recognition time by 88% (from 120 days to 14).";
+
   it("accepts text copied from the resume across line wraps and bullets", () => {
-    const result = keepVerbatim(parseTailoredDocument(reply)!, RESUME);
+    const result = checkWording(parseTailoredDocument(reply)!, RESUME);
     expect(result?.removed).toBe(0);
+    expect(result?.doc.edits).toEqual([]);
   });
 
-  it("removes reworded lines and rejects a mostly rewritten resume", () => {
+  it("keeps an acceptable rewording and records it", () => {
+    const doc = parseTailoredDocument(reply)!;
+    doc.sections[1].roles[0].entries[1] = { lead: "Order to Cash (O2C)", text: "Rebuilt the invoice data pipeline, cutting invoice recognition time by 88% (from 120 days to 14).", date: "", bullet: true, from: O2C };
+    const result = checkWording(doc, RESUME)!;
+    expect(result.doc.sections[1].roles[0].entries[1].text).toContain("Rebuilt the invoice data pipeline");
+    expect(result.doc.edits).toEqual([{ where: "Technical Product Analyst, People Integra · San Diego, California", before: O2C, after: `Order to Cash (O2C): ${doc.sections[1].roles[0].entries[1].text}` }]);
+  });
+
+  it("puts back the original when a rewording invents a number or sounds machine-made", () => {
+    const doc = parseTailoredDocument(reply)!;
+    doc.sections[1].roles[0].entries[1] = { lead: "Order to Cash (O2C)", text: "Spearheaded a redesign that cut recognition time by 95%.", date: "", bullet: true, from: O2C };
+    const result = checkWording(doc, RESUME)!;
+    expect(result.doc.sections[1].roles[0].entries[1]).toMatchObject({ lead: "Order to Cash (O2C)", text: "Redesigned the invoicing dataflow, reducing invoice recognition time by 88% (from 120 days to 14)." });
+    expect(result.doc.edits).toEqual([]);
+  });
+
+  it("removes invented lines and rejects a mostly rewritten resume", () => {
     const doc = parseTailoredDocument(reply)!;
     doc.sections[1].roles[0].entries[1].text = "Cut invoice recognition time 88%.";
-    const result = keepVerbatim(doc, RESUME);
+    const result = checkWording(doc, RESUME);
     expect(result?.removed).toBe(1);
     expect(result?.doc.sections[1].roles[0].entries).toHaveLength(1);
-    doc.sections[0].paragraphs[0] = "Seasoned, results-driven analyst.";
+    doc.sections[1].roles[0].title = "Head of Finance";
     doc.sections[2].entries[0].text = "Scrum certified";
-    expect(keepVerbatim(doc, RESUME)).toBeNull();
+    expect(checkWording(doc, RESUME)).toBeNull();
+  });
+
+  it("accepts a rewritten summary that claims nothing new", () => {
+    const doc = parseTailoredDocument(reply)!;
+    doc.sections[0].paragraphs[0] = "Finance systems analyst with 4+ years owning order to cash and reporting for growing teams.";
+    const result = checkWording(doc, RESUME)!;
+    expect(result.doc.sections[0].paragraphs).toHaveLength(1);
+    expect(result.doc.edits?.[0].before).toBe("Finance systems analyst with 4+ years of hands-on ownership of core enterprise finance processes.");
+    doc.sections[0].paragraphs[0] = "Finance analyst with 9 years of experience.";
+    expect(checkWording(doc, RESUME)?.doc.sections[0].paragraphs).toHaveLength(0);
+  });
+});
+
+describe("acceptableRewording", () => {
+  it("rejects longer, dashed or number-changing rewordings", () => {
+    expect(acceptableRewording("Ran 160+ test scenarios in Jira.", "Ran 160+ test scenarios in Jira for releases.")).toBe(true);
+    expect(acceptableRewording("Ran 160+ test scenarios in Jira.", "Ran 200 test scenarios in Jira.")).toBe(false);
+    expect(acceptableRewording("Ran 160+ test scenarios in Jira.", "Ran 160+ test scenarios — in Jira.")).toBe(false);
+    expect(acceptableRewording("Ran tests.", "Ran a very long list of test scenarios across many systems and teams every week.")).toBe(false);
+  });
+});
+
+describe("tailoredHeader", () => {
+  const original = { name: "RAHUL", tagline: "FINANCE SYSTEMS | AI AGENTS", contact: "San Diego" };
+  it("uses a plain job-specific tagline and records the change", () => {
+    const r = tailoredHeader(original, "FINANCE SYSTEMS | DATA PRODUCTS", RESUME);
+    expect(r.header.tagline).toBe("FINANCE SYSTEMS | DATA PRODUCTS");
+    expect(r.edit?.before).toBe("FINANCE SYSTEMS | AI AGENTS");
+  });
+  it("keeps the original when the new one invents numbers or is empty", () => {
+    expect(tailoredHeader(original, "10 YEARS IN FINANCE", RESUME).header.tagline).toBe(original.tagline);
+    expect(tailoredHeader(original, "", RESUME).edit).toBeNull();
   });
 });
 
@@ -103,6 +156,7 @@ describe("buildMessages", () => {
       job: { title: "Product Analyst", company: "Lambda", description: "Own the backlog." },
     });
     expect(system.content).toMatch(/word for word/);
+    expect(system.content).toMatch(/Reword 3 to 5 bullets/);
     expect(user.content).toContain("Focus role: Product Owner");
     expect(user.content).toContain("120 days to 14");
   });
