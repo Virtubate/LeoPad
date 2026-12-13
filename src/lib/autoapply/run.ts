@@ -114,7 +114,7 @@ export async function applyToJob(
   };
   if (!browserAvailable()) return { id: null, status: "skipped", reason: "The browser service isn't set up yet." };
   if (!formSource(jobKey)) return { id: null, status: "skipped", reason: "Auto-apply works on Greenhouse, Ashby and Lever jobs." };
-  if (!(await acquireLock(`apply:${userId}`, 300))) {
+  if (!(await acquireLock(`apply:${userId}`, 600))) {
     return { id: null, status: "skipped", reason: "Another application for you is already running." };
   }
   try {
@@ -167,37 +167,54 @@ export async function applyToJob(
     );
 
     if (!(await reserve(userId, "browser"))) return skip(`LeoPad has opened ${LIMITS.browser} application forms for you today. Try again tomorrow.`);
-    const remote = await openBrowser().catch((e: unknown) => e as Error);
-    if (remote instanceof Error) {
-      const reason = `Couldn't start the browser: ${remote.message.slice(0, 200)}`;
-      const id = await saveAttempt(userId, jobKey, mode, { id: null, status: "failed", reason });
-      return { id, status: "failed", reason };
+    // A captcha stops the form before it is sent, so one more try can't apply twice. The retry
+    // goes through a residential proxy, which captchas trust more than a data-center address.
+    let result: FillResult | null = null;
+    let sessionId: string | null = null;
+    for (const retry of [false, true]) {
+      if (retry && !(result?.captcha && mode === "submit" && (await reserve(userId, "browser")))) break;
+      const remote = await openBrowser({ proxies: retry }).catch((e: unknown) => e as Error);
+      if (remote instanceof Error) {
+        if (result) break;
+        const reason = `Couldn't start the browser: ${remote.message.slice(0, 200)}`;
+        const id = await saveAttempt(userId, jobKey, mode, { id: null, status: "failed", reason });
+        return { id, status: "failed", reason };
+      }
+      sessionId = remote.sessionId;
+      try {
+        const context = remote.browser.contexts()[0] ?? (await remote.browser.newContext());
+        const page = context.pages()[0] ?? (await context.newPage());
+        await page.setViewportSize({ width: 1280, height: 900 }).catch(() => undefined);
+        result = await fillForm(page, jobKey, {
+          profile,
+          savedAnswers: answers,
+          company: job.company,
+          currentStart: parseMonthYear(profile.background.currentStart) ?? currentRoleStart(resumeText),
+          resume: docs.resume,
+          coverLetter: profile.documents.coverLetter ? docs.coverLetter : null,
+          submit: mode === "submit",
+          getCode: (since) => waitForCode(userId, since),
+        });
+      } catch (e) {
+        result = { status: "failed", reason: `The browser step failed: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : "unknown error"}`, answers: [], unanswered: [], screenshot: null };
+      } finally {
+        await remote.close();
+      }
+      if (retry) {
+        result = {
+          ...result,
+          reason: result.status === "submitted"
+            ? `${result.reason} It went through on a second try, after a captcha blocked the first.`
+            : result.captcha ? `${result.reason.replace(/\.?$/, "")} (on both tries).` : result.reason,
+        };
+      }
     }
-    let result: FillResult;
-    try {
-      const context = remote.browser.contexts()[0] ?? (await remote.browser.newContext());
-      const page = context.pages()[0] ?? (await context.newPage());
-      await page.setViewportSize({ width: 1280, height: 900 }).catch(() => undefined);
-      result = await fillForm(page, jobKey, {
-        profile,
-        savedAnswers: answers,
-        company: job.company,
-        currentStart: parseMonthYear(profile.background.currentStart) ?? currentRoleStart(resumeText),
-        resume: docs.resume,
-        coverLetter: profile.documents.coverLetter ? docs.coverLetter : null,
-        submit: mode === "submit",
-        getCode: (since) => waitForCode(userId, since),
-      });
-    } catch (e) {
-      result = { status: "failed", reason: `The browser step failed: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : "unknown error"}`, answers: [], unanswered: [], screenshot: null };
-    } finally {
-      await remote.close();
-    }
+    if (!result) throw new Error("unreachable");
     for (const q of result.unanswered) await recordQuestion(userId, q.label, q.options, jobKey, job.company);
     if (result.status === "submitted") await markApplied(userId, job);
     const filled = result.answers.map((a) => (aiWritten.has(questionKey(a.label)) ? { ...a, label: `${a.label} (written by AI)` } : a));
     const id = await saveAttempt(userId, jobKey, mode, {
-      id: null, status: result.status, reason: result.reason, answers: filled, screenshot: result.screenshot, session: remote.sessionId,
+      id: null, status: result.status, reason: result.reason, answers: filled, screenshot: result.screenshot, session: sessionId,
       tailoredId: docs.tailoredId,
       coverLetterAttached: result.answers.some((a) => a.label === "Cover letter"),
       formScreenshot: result.formScreenshot ?? null,

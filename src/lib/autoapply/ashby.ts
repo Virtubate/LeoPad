@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright-core";
 import type { ApplicationProfile } from "../application-profile";
 import { resolveAnswer, type FormQuestion } from "../answers";
+import { pause, waitForOutcome, watchSolver } from "./captcha";
 import type { FillContext, FillResult, FilledAnswer } from "./greenhouse";
 
 export function ashbyIds(jobKey: string): { board: string; id: string } | null {
@@ -132,6 +133,7 @@ export async function applyAshby(page: Page, jobKey: string, ctx: FillContext): 
 
   const fields = await ashbyFields(jobKey);
   if ("error" in fields) return done("failed", fields.error);
+  const solver = watchSolver(page);
   await page.goto(`https://jobs.ashbyhq.com/${encodeURIComponent(ids.board)}/${encodeURIComponent(ids.id)}/application`, {
     waitUntil: "domcontentloaded",
     timeout: 45_000,
@@ -139,6 +141,7 @@ export async function applyAshby(page: Page, jobKey: string, ctx: FillContext): 
   await page.locator('[id="_systemfield_name"]').waitFor({ timeout: 30_000 });
 
   for (const field of fields) {
+    await pause(page);
     const label = field.title;
     const entry = page.locator(`[data-field-path="${field.path}"], fieldset:has(label[for="${field.path}"])`).first();
     if (!(await entry.count())) {
@@ -190,16 +193,16 @@ export async function applyAshby(page: Page, jobKey: string, ctx: FillContext): 
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
   formScreenshot = await shot().catch(() => null);
+  await pause(page, 1000, 2000);
   await page.getByRole("button", { name: /submit application/i }).click();
-  const outcome = await Promise.race([
-    page.getByText(CONFIRMED).first().waitFor({ timeout: 60_000 }).then(() => "confirmed"),
-    page.locator(".ashby-application-form-success-container").waitFor({ timeout: 60_000 }).then(() => "confirmed"),
-    page.getByText(REJECTED).first().waitFor({ timeout: 60_000 }).then(() => "rejected"),
-  ]).catch(() => "timeout");
-  if (outcome === "confirmed") return done("submitted", "Ashby confirmed the application.");
+  const outcome = await waitForOutcome(page, solver, {
+    confirmed: (timeout) => page.getByText(CONFIRMED).first().waitFor({ timeout }),
+    success: (timeout) => page.locator(".ashby-application-form-success-container").waitFor({ timeout }),
+    rejected: (timeout) => page.getByText(REJECTED).first().waitFor({ timeout }),
+  }, 45_000);
+  if (outcome === "confirmed" || outcome === "success") return done("submitted", "Ashby confirmed the application.");
+  if (outcome === "captcha") return { ...(await done("failed", "Ashby showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.")), captcha: true };
   if (outcome === "rejected") return done("failed", "Ashby didn't accept the submission from the automated browser. Apply to this one yourself.");
-  const challenged = await page.locator('iframe[src*="recaptcha"][src*="bframe"]').isVisible().catch(() => false);
-  if (challenged) return done("failed", "Ashby showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.");
   const invalid = await page.locator('[aria-invalid="true"], [class*="_error_"]').count();
   return done("failed", invalid ? `The form rejected ${invalid} fields after submitting.` : "Ashby didn't confirm the application.");
 }

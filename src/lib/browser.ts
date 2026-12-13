@@ -13,9 +13,10 @@ export function browserAvailable(): boolean {
 
 /**
  * A cloud browser from Browserbase when BROWSERBASE_API_KEY is set; on a local dev server,
- * a local headless Chromium instead.
+ * a local headless Chromium instead. `proxies` routes it through Browserbase's residential
+ * proxies, which captchas trust more than a data-center address.
  */
-export async function openBrowser(): Promise<RemoteBrowser> {
+export async function openBrowser(options: { proxies?: boolean } = {}): Promise<RemoteBrowser> {
   const apiKey = process.env.BROWSERBASE_API_KEY?.trim();
   if (!apiKey) {
     if (process.env.NODE_ENV !== "development") throw new Error("BROWSERBASE_API_KEY is not set.");
@@ -25,7 +26,11 @@ export async function openBrowser(): Promise<RemoteBrowser> {
   const resp = await fetch("https://api.browserbase.com/v1/sessions", {
     method: "POST",
     headers: { "X-BB-API-Key": apiKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ timeout: 600, browserSettings: { viewport: { width: 1280, height: 900 } } }),
+    body: JSON.stringify({
+      timeout: 600,
+      browserSettings: { solveCaptchas: true, viewport: { width: 1280, height: 900 } },
+      ...(options.proxies ? { proxies: true } : {}),
+    }),
     signal: AbortSignal.timeout(30_000),
   });
   if (!resp.ok) throw new Error(`Browserbase returned HTTP ${resp.status}`);

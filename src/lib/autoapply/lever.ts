@@ -2,6 +2,7 @@ import type { Page } from "playwright-core";
 import type { ApplicationProfile } from "../application-profile";
 import { resolveAnswer, type FormQuestion } from "../answers";
 import { decodeEntities } from "../text";
+import { pause, waitForOutcome, watchSolver } from "./captcha";
 import type { FillContext, FillResult, FilledAnswer } from "./greenhouse";
 
 export function leverIds(jobKey: string): { board: string; id: string } | null {
@@ -126,6 +127,7 @@ export async function applyLever(page: Page, jobKey: string, ctx: FillContext): 
   });
   const resolve = (label: string, options: string[] = []) => resolveAnswer({ label, options }, ctx.profile, ctx.savedAnswers, ctx.company);
 
+  const solver = watchSolver(page);
   await page.goto(applyUrl(ids), { waitUntil: "domcontentloaded", timeout: 45_000 });
   await page.locator('input[name="name"]').waitFor({ timeout: 30_000 });
   const cookies = page.getByRole("button", { name: /^dismiss$/i }).first();
@@ -152,6 +154,7 @@ export async function applyLever(page: Page, jobKey: string, ctx: FillContext): 
     }, name);
 
   for (const [name, fallback] of Object.entries(STANDARD)) {
+    await pause(page);
     const input = page.locator(`input[name="${name}"]`);
     if (!(await input.count())) continue;
     const label = (await labelOf(name)) || fallback;
@@ -182,6 +185,7 @@ export async function applyLever(page: Page, jobKey: string, ctx: FillContext): 
     Array.from(document.querySelectorAll<HTMLInputElement>('input[name$="[baseTemplate]"]')).map((el) => el.value),
   );
   for (const q of cardQuestions(cards.map((c) => JSON.parse(c) as Card))) {
+    await pause(page);
     const value = answerFor(q, ctx.profile, ctx.savedAnswers, ctx.company);
     if (!value) {
       if (q.required) unanswered.push({ label: q.label, options: q.options });
@@ -216,14 +220,14 @@ export async function applyLever(page: Page, jobKey: string, ctx: FillContext): 
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
   formScreenshot = await shot().catch(() => null);
+  await pause(page, 1000, 2000);
   await page.locator("#btn-submit, button[type=submit]").first().click();
-  const outcome = await Promise.race([
-    page.waitForURL(/\/thanks/, { timeout: 90_000 }).then(() => "confirmed"),
-    page.getByText(/application submitted|thank you for applying/i).first().waitFor({ timeout: 90_000 }).then(() => "confirmed"),
-  ]).catch(() => "timeout");
-  if (outcome === "confirmed") return done("submitted", "Lever confirmed the application.");
-  const challenged = await page.locator('iframe[src*="hcaptcha"][title*="challenge" i]').isVisible().catch(() => false);
-  if (challenged) return done("failed", "Lever showed a captcha the automated browser couldn't pass. Apply to this one yourself.");
+  const outcome = await waitForOutcome(page, solver, {
+    thanks: (timeout) => page.waitForURL(/\/thanks/, { timeout }),
+    confirmed: (timeout) => page.getByText(/application submitted|thank you for applying/i).first().waitFor({ timeout }),
+  }, 45_000);
+  if (outcome === "thanks" || outcome === "confirmed") return done("submitted", "Lever confirmed the application.");
+  if (outcome === "captcha") return { ...(await done("failed", "Lever showed a captcha the automated browser couldn't pass. Apply to this one yourself.")), captcha: true };
   const error = (await page.locator(".error-message:visible, .application-error:visible").first().textContent().catch(() => null))?.trim();
   return done("failed", error ? `Lever said: ${error.slice(0, 200)}` : "Lever didn't confirm the application.");
 }

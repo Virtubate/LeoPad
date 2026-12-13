@@ -2,6 +2,7 @@ import type { Page } from "playwright-core";
 import type { ApplicationProfile } from "../application-profile";
 import { degreeOption, disciplineOption, resolveAnswer, schoolOption, schoolQueries, type FormQuestion } from "../answers";
 import { decodeEntities } from "../text";
+import { pause, waitForOutcome, watchSolver } from "./captcha";
 
 export interface FilledAnswer {
   label: string;
@@ -16,6 +17,8 @@ export interface FillResult {
   screenshot: Buffer | null;
   /** The whole filled form, taken just before Submit is clicked. */
   formScreenshot?: Buffer | null;
+  /** A captcha challenge stopped the submission, so the form was never sent. */
+  captcha?: boolean;
 }
 
 export interface FillContext {
@@ -227,6 +230,7 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
     status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot,
   });
 
+  const solver = watchSolver(page);
   await page.goto(
     `https://job-boards.greenhouse.io/embed/job_app?for=${encodeURIComponent(ids.board)}&token=${encodeURIComponent(ids.id)}`,
     { waitUntil: "domcontentloaded", timeout: 45_000 },
@@ -241,6 +245,7 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
     if (!fresh.length) break;
     for (const field of fresh) {
       seen.add(field.id);
+      await pause(page, 150, 450);
       const label = field.label;
       if (field.kind === "file") {
         if (field.id === "resume") {
@@ -305,15 +310,17 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
   formScreenshot = await shot().catch(() => null);
+  await pause(page, 1000, 2000);
   const submittedAt = new Date();
   await page.getByRole("button", { name: /submit application/i }).click();
   for (let step = 0; step < 2; step++) {
-    const outcome = await Promise.race([
-      page.waitForURL(/confirmation/i, { timeout: 45_000 }).then(() => "confirmed"),
-      page.getByText(CONFIRMED).first().waitFor({ timeout: 45_000 }).then(() => "confirmed"),
-      page.getByText(CODE_PROMPT).first().waitFor({ timeout: 45_000 }).then(() => "code"),
-    ]).catch(() => "timeout");
-    if (outcome === "confirmed") return done("submitted", "Greenhouse confirmed the application.");
+    const outcome = await waitForOutcome(page, solver, {
+      url: (timeout) => page.waitForURL(/confirmation/i, { timeout }),
+      confirmed: (timeout) => page.getByText(CONFIRMED).first().waitFor({ timeout }),
+      code: (timeout) => page.getByText(CODE_PROMPT).first().waitFor({ timeout }),
+    }, 45_000);
+    if (outcome === "url" || outcome === "confirmed") return done("submitted", "Greenhouse confirmed the application.");
+    if (outcome === "captcha") return { ...(await done("failed", "Greenhouse showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.")), captcha: true };
     if (outcome !== "code" || step > 0) break;
     const code = await ctx.getCode(submittedAt);
     if (!code) return done("failed", "Greenhouse asked for an email security code and none arrived in the application inbox.");
