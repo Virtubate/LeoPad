@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   EEO_OPTIONS,
@@ -19,22 +18,7 @@ const REQUIRED_COUNT = missingAnswers(EMPTY_APPLICATION_PROFILE).length;
 type Sections = Omit<ApplicationProfile, "documents">;
 type SectionName = keyof Sections;
 
-interface Question {
-  id: string;
-  label: string;
-  options: string[];
-  answer: string | null;
-}
-
-export function ApplicationProfileForm({
-  initial,
-  isNew,
-  questions,
-}: {
-  initial: ApplicationProfile;
-  isNew: boolean;
-  questions: Question[];
-}) {
+export function ApplicationProfileForm({ initial, isNew }: { initial: ApplicationProfile; isNew: boolean }) {
   const [p, setP] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -127,7 +111,7 @@ export function ApplicationProfileForm({
   }
 
   return (
-    <div className="mt-6 space-y-6">
+    <div className="space-y-4">
       <div className={`card p-5 ${missing.length ? "" : "border-emerald-200 bg-emerald-50"}`}>
         <div className="flex items-center justify-between gap-4">
           <p className="font-medium">
@@ -141,8 +125,8 @@ export function ApplicationProfileForm({
         {missing.length > 0 && <p className="hint mt-2">Still needed: {missing.join(", ")}.</p>}
       </div>
 
-      <form onSubmit={save} className="space-y-6">
-        <section className="card space-y-4 p-6">
+      <form onSubmit={save} className="grid items-start gap-4 xl:grid-cols-2">
+        <section className="card space-y-4 p-5">
           <h2 className="font-semibold">1. Contact</h2>
           <div className="grid gap-4 sm:grid-cols-3">
             {text("contact", "firstName", "Legal first name")}
@@ -163,7 +147,7 @@ export function ApplicationProfileForm({
           </div>
         </section>
 
-        <section className="card space-y-4 p-6">
+        <section className="card space-y-4 p-5">
           <h2 className="font-semibold">2. Links</h2>
           {text("links", "linkedin", "LinkedIn profile URL", { placeholder: "https://www.linkedin.com/in/…", hint: "Many forms require this." })}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -172,7 +156,7 @@ export function ApplicationProfileForm({
           </div>
         </section>
 
-        <section className="card space-y-4 p-6">
+        <section className="card space-y-4 p-5">
           <h2 className="font-semibold">3. Work authorization</h2>
           <div className="grid gap-5 sm:grid-cols-2">
             {yesNo("workAuth", "authorizedUS", "Are you legally authorized to work in the US?", "Yes if you hold a valid work visa such as H-1B.")}
@@ -183,7 +167,7 @@ export function ApplicationProfileForm({
           {text("workAuth", "details", "Details to share when a form asks (optional)", { placeholder: "H-1B transfer, approved I-140, no lottery needed" })}
         </section>
 
-        <section className="card space-y-4 p-6">
+        <section className="card space-y-4 p-5">
           <h2 className="font-semibold">4. Job preferences</h2>
           <div>
             <span className="label">Work arrangements you accept</span>
@@ -216,11 +200,12 @@ export function ApplicationProfileForm({
           </div>
         </section>
 
-        <section className="card space-y-4 p-6">
+        <section className="card space-y-4 p-5 xl:col-span-2">
           <h2 className="font-semibold">5. Background</h2>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-4">
             {text("background", "currentTitle", "Current title")}
             {text("background", "currentEmployer", "Current employer")}
+            {text("background", "currentStart", "Started current job", { placeholder: "July 2025", hint: "Read from your resume if empty." })}
             {text("background", "yearsExperience", "Years of experience", { placeholder: "4.5" })}
           </div>
           <div className="space-y-3">
@@ -262,9 +247,23 @@ export function ApplicationProfileForm({
               placeholder="One per line. Used for &quot;Have you worked here before?&quot;"
             />
           </div>
+          <div>
+            <label className="label" htmlFor="about">About you (optional)</label>
+            <textarea
+              id="about"
+              className="input min-h-28"
+              value={p.background.about}
+              onChange={(e) => set("background", "about", e.target.value)}
+              placeholder="A few lines in your own words: what drives you, the kind of work and teams you like, strengths, values."
+            />
+            <p className="hint">
+              When a form asks an open question like &quot;Why do you want to work here?&quot;, LeoPad&apos;s AI writes the answer
+              from the posting, your resume and this. Factual questions are always asked to you instead.
+            </p>
+          </div>
         </section>
 
-        <section className="card space-y-4 p-6">
+        <section className="card space-y-4 p-5">
           <h2 className="font-semibold">6. Common questions</h2>
           <div className="grid gap-5 sm:grid-cols-2">
             {yesNo("standard", "over18", "Are you 18 or older?")}
@@ -275,7 +274,7 @@ export function ApplicationProfileForm({
           </div>
         </section>
 
-        <section className="card space-y-4 p-6">
+        <section className="card space-y-4 p-5">
           <h2 className="font-semibold">7. Voluntary self-identification</h2>
           <p className="text-sm text-slate-600">
             US employers ask these for equal opportunity reporting. They are optional and never affect your application.
@@ -290,7 +289,7 @@ export function ApplicationProfileForm({
           </div>
         </section>
 
-        <section className="card space-y-3 p-6">
+        <section className="card space-y-3 p-5">
           <h2 className="font-semibold">8. Documents</h2>
           <label className="flex items-center gap-3 text-sm">
             <input
@@ -312,68 +311,17 @@ export function ApplicationProfileForm({
           </label>
         </section>
 
-        <p className="text-xs text-slate-500">Your answers are stored encrypted and are only used to fill in your applications.</p>
+        <p className="text-xs text-slate-500 xl:col-span-2">Your answers are stored encrypted and are only used to fill in your applications.</p>
         {message && (
-          <p className={`rounded-lg px-3 py-2 text-sm ${message.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"}`}>{message.text}</p>
+          <p className={`rounded-lg px-3 py-2 text-sm xl:col-span-2 ${message.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"}`}>{message.text}</p>
         )}
-        <div className="sticky bottom-4 flex justify-end">
+        <div className="sticky bottom-4 flex justify-end xl:col-span-2">
           <button type="submit" className="btn-primary px-5 py-2.5 shadow-lg" disabled={saving}>
             {saving ? "Saving…" : "Save answers"}
           </button>
         </div>
       </form>
 
-      <QuestionBank questions={questions} />
     </div>
-  );
-}
-
-function QuestionBank({ questions }: { questions: Question[] }) {
-  const open = questions.filter((q) => q.answer === null).length;
-  return (
-    <section className="card p-6">
-      <h2 className="font-semibold">Questions from applications</h2>
-      <p className="mt-1 text-sm text-slate-600">
-        {questions.length === 0
-          ? "When a job form asks something your answers above don't cover, it shows up here. Answer it once and LeoPad reuses it for every company that asks."
-          : `${open} waiting for an answer. Jobs that asked them are skipped until you answer.`}
-      </p>
-      {questions.length > 0 && (
-        <ul className="mt-4 divide-y divide-slate-100">
-          {questions.map((q) => <QuestionRow key={q.id} question={q} />)}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function QuestionRow({ question }: { question: Question }) {
-  const router = useRouter();
-  const [answer, setAnswer] = useState(question.answer ?? "");
-  const [state, setState] = useState<string | null>(null);
-
-  async function save() {
-    setState("Saving…");
-    const result = await postJson("/api/application-questions", { id: question.id, answer });
-    setState(result.ok ? "Saved" : result.error);
-    if (result.ok) router.refresh();
-  }
-
-  return (
-    <li className="flex flex-wrap items-end gap-3 py-3">
-      <div className="min-w-64 flex-1">
-        <p className="text-sm font-medium text-slate-800">{question.label}</p>
-        {question.options.length > 0 ? (
-          <select className="input mt-1" value={answer} onChange={(e) => setAnswer(e.target.value)}>
-            <option value="">Choose an answer</option>
-            {question.options.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        ) : (
-          <input className="input mt-1" value={answer} onChange={(e) => setAnswer(e.target.value)} />
-        )}
-      </div>
-      <button type="button" className="btn-secondary" onClick={save}>Save</button>
-      {state && <span className="text-xs text-slate-500">{state}</span>}
-    </li>
   );
 }

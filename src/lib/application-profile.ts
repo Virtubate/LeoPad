@@ -77,6 +77,10 @@ export interface ApplicationProfile {
     yearsExperience: string;
     education: Education[];
     formerEmployers: string;
+    /** When the current job began, e.g. "July 2025"; read from the resume when empty. */
+    currentStart: string;
+    /** In the candidate's words: what drives them, strengths, working style. Used for AI-written answers. */
+    about: string;
   };
   standard: {
     heardAbout: string;
@@ -97,7 +101,7 @@ export const EMPTY_APPLICATION_PROFILE: ApplicationProfile = {
   links: { linkedin: "", website: "", github: "" },
   workAuth: { authorizedUS: "", visaStatus: "", sponsorshipNow: "", sponsorshipFuture: "", details: "" },
   preferences: { relocate: "", relocationNotes: "", workModes: [], salaryExpectation: "", earliestStart: "", noticePeriod: "" },
-  background: { currentEmployer: "", currentTitle: "", yearsExperience: "", education: [], formerEmployers: "" },
+  background: { currentEmployer: "", currentTitle: "", yearsExperience: "", education: [], formerEmployers: "", currentStart: "", about: "" },
   standard: { heardAbout: "Company careers page", over18: "", backgroundCheck: "", nonCompete: "", relativesAtCompany: "" },
   eeo: { gender: DECLINE, hispanicLatino: DECLINE, race: DECLINE, veteran: DECLINE, disability: DECLINE },
   documents: { tailorResume: true, coverLetter: false },
@@ -177,6 +181,8 @@ export function sanitizeApplicationProfile(raw: unknown): ApplicationProfile {
         }))
         .filter((ed) => ed.school || ed.degree),
       formerEmployers: str(b.formerEmployers, 1000),
+      currentStart: str(b.currentStart, 30),
+      about: str(b.about, 2000),
     },
     standard: {
       heardAbout: str(s.heardAbout, 100),
@@ -227,6 +233,17 @@ export function missingAnswers(p: ApplicationProfile): string[] {
 }
 
 /** A question as forms word it, reduced to a key so the same question matches across companies. */
+/**
+ * The question with the employer's name replaced by "[Company]", so "Have you interviewed at
+ * Anthropic before?" and the same question from Coinbase share one answer.
+ */
+export function generalizeLabel(label: string, company?: string | null): string {
+  const name = company?.trim();
+  if (!name || name.length < 2) return label;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return label.replace(new RegExp(`(?<![A-Za-z0-9])${escaped}(?:'s)?(?![A-Za-z0-9])`, "gi"), (m) => (m.endsWith("'s") ? "[Company]'s" : "[Company]"));
+}
+
 export function questionKey(label: string): string {
   return label
     .toLowerCase()

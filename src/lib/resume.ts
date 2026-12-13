@@ -64,7 +64,8 @@ export const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 
 export async function extractPdfText(data: Uint8Array): Promise<string> {
   const { extractText, getDocumentProxy } = await import("unpdf");
-  const pdf = await getDocumentProxy(data);
+  // pdf.js takes over (detaches) the buffer it is given, so it gets a copy; the caller still stores the original.
+  const pdf = await getDocumentProxy(new Uint8Array(data));
   const { text } = await extractText(pdf, { mergePages: true });
   return (Array.isArray(text) ? text.join("\n") : text).slice(0, 100_000);
 }

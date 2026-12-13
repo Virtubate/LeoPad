@@ -1,4 +1,5 @@
 import "server-only";
+import { getApplySettings } from "./autoapply/store";
 import { sql } from "./db";
 import { buildFitMessages, parseFitReview, sampleFitReview, type FitReview } from "./fit";
 import { callOpenRouter, openRouterConfig } from "./openrouter";
@@ -7,47 +8,54 @@ import { hasAiConsent } from "./profiles-store";
 import { LIMITS, release, reserve, usedToday } from "./quota";
 
 /** Only the best keyword matches get a full review; the rest are unlikely to be worth applying to. */
-export const REVIEW_POOL = 60;
+export const REVIEW_POOL = 200;
 export const BATCH_SIZE = 4;
 export const DAILY_REVIEWS = LIMITS.fit;
+/** Reviews pause while the queue holds this many days of auto-applications, so AI spend isn't wasted on a backlog. */
+export const BACKLOG_DAYS = 3;
 
 export interface FitStatus {
   remaining: number;
   reviewedToday: number;
   available: boolean;
   consented: boolean;
+  /** Auto-apply already has `BACKLOG_DAYS` of good fits waiting. */
+  backlogFull: boolean;
 }
 
 async function pendingKeys(userId: string, limit: number): Promise<string[]> {
   const rows = await sql<{ job_key: string }>(
     `select p.job_key from (
-       select m.job_key, m.score from matches m
+       select m.job_key, m.score, j.source from matches m
        join jobs j on j.key = m.job_key and j.active
        left join applications a on a.user_id = m.user_id and a.job_key = m.job_key
        where m.user_id = $1 and (a.status is null or a.status = 'saved')
        order by m.score desc limit ${REVIEW_POOL}
      ) p
      where not exists (select 1 from job_fits f where f.user_id = $1 and f.job_key = p.job_key)
-     order by p.score desc limit $2`,
+     order by (p.source = 'greenhouse') desc, p.score desc limit $2`,
     [userId, limit],
   );
   return rows.map((r) => r.job_key);
 }
 
 export async function fitStatus(userId: string): Promise<FitStatus> {
-  const [pending, reviewedToday, consented] = await Promise.all([
+  const [pending, reviewedToday, consented, settings] = await Promise.all([
     pendingKeys(userId, REVIEW_POOL),
     usedToday(userId, "fit"),
     hasAiConsent(userId),
+    getApplySettings(userId),
   ]);
   const available = openRouterConfig() !== null || process.env.NODE_ENV !== "production";
-  return { remaining: pending.length, reviewedToday, available, consented };
+  const backlogFull =
+    settings.enabled && (await reviewSummary(userId, settings.minVerdict)).queued >= settings.dailyLimit * BACKLOG_DAYS;
+  return { remaining: pending.length, reviewedToday, available, consented, backlogFull };
 }
 
 /** Reviews the next few unreviewed top matches against the user's resume. */
 export async function reviewNextBatch(userId: string): Promise<{ reviewed: number; failed: number } & FitStatus> {
   const before = await fitStatus(userId);
-  if (!before.available || !before.consented || before.remaining === 0 || before.reviewedToday >= DAILY_REVIEWS) {
+  if (!before.available || !before.consented || before.backlogFull || before.remaining === 0 || before.reviewedToday >= DAILY_REVIEWS) {
     return { reviewed: 0, failed: 0, ...before };
   }
   const [profile] = await sql<{ resume_text: string | null; years: number | null }>(
@@ -91,6 +99,30 @@ export async function reviewNextBatch(userId: string): Promise<{ reviewed: numbe
   const reviewed = results.filter((r) => r.status === "fulfilled").length;
   if (ai) await release(userId, "fit", keys.length - reviewed);
   return { reviewed, failed: results.length - reviewed, ...(await fitStatus(userId)) };
+}
+
+export interface ReviewSummary {
+  reviewed: number;
+  /** Good or strong fits auto-apply can send, not applied to or skipped yet. */
+  queued: number;
+  /** Good or strong fits on job sites auto-apply doesn't handle yet. */
+  manual: number;
+}
+
+export async function reviewSummary(userId: string, minVerdict: string): Promise<ReviewSummary> {
+  const verdicts = minVerdict === "strong" ? ["strong"] : ["strong", "good"];
+  const [row] = await sql<ReviewSummary>(
+    `select count(*)::int as reviewed,
+       (count(*) filter (where f.verdict = any($2::text[]) and j.active and j.source = 'greenhouse'
+                           and (a.status is null or a.status = 'saved')))::int as queued,
+       (count(*) filter (where f.verdict = any($2::text[]) and j.active and j.source <> 'greenhouse'
+                           and (a.status is null or a.status = 'saved')))::int as manual
+     from job_fits f join jobs j on j.key = f.job_key
+     left join applications a on a.user_id = f.user_id and a.job_key = f.job_key
+     where f.user_id = $1`,
+    [userId, verdicts],
+  );
+  return row ?? { reviewed: 0, queued: 0, manual: 0 };
 }
 
 export async function clearFits(userId: string): Promise<void> {

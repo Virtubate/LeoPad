@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DECLINE,
   EMPTY_APPLICATION_PROFILE,
+  generalizeLabel,
   missingAnswers,
   questionKey,
   sanitizeApplicationProfile,
   type ApplicationProfile,
 } from "@/lib/application-profile";
-import { chooseOption, resolveAnswer } from "@/lib/answers";
+import { acceptOption, chooseOption, currentRoleStart, degreeOption, disciplineOption, parseMonthYear, resolveAnswer, schoolOption, schoolQueries } from "@/lib/answers";
 
 vi.mock("server-only", () => ({}));
 process.env.LEOPAD_ENCRYPTION_KEY = "test-key-that-is-at-least-thirty-two-characters";
@@ -116,5 +117,110 @@ describe("encryption", () => {
     const [v, iv, tag, body] = sealed.split(".");
     const flipped = body.slice(0, -2) + (body.endsWith("A") ? "B" : "A") + body.slice(-1);
     expect(() => decrypt([v, iv, tag, flipped].join("."))).toThrow();
+  });
+});
+
+describe("agreements and company questions", () => {
+  it("accepts required terms, notices and policies", () => {
+    const p = complete();
+    const ask = (label: string, options: string[]) => resolveAnswer({ label, options }, p, new Map(), "Anthropic");
+    expect(ask("Agreement to Arbitrate", ["I understand and agree to the terms of the Agreement to Arbitrate set forth above."]))
+      .toBe("I understand and agree to the terms of the Agreement to Arbitrate set forth above.");
+    expect(ask("Please read the arbitration agreement below", ["I will read the arbitration agreement below."]))
+      .toBe("I will read the arbitration agreement below.");
+    expect(ask("Please confirm receipt of the above linked Global Data Privacy Notice", ["Confirmed"])).toBe("Confirmed");
+    expect(ask("I understand that Coinbase may use AI tools to assist in the application", ["Yes"])).toBe("Yes");
+    expect(ask("AI Policy for Application", ["Yes", "No"])).toBe("Yes");
+    expect(ask("Do you agree to the terms?", ["I do not agree", "I agree"])).toBe("I agree");
+  });
+
+  it("leaves ordinary yes/no questions to the user", () => {
+    expect(acceptOption("Have you ever interviewed at Anthropic before?", ["Yes", "No"])).toBeNull();
+    expect(acceptOption("Are you a current government official?", ["Yes", "No"])).toBeNull();
+    expect(acceptOption("Do you have a Salesforce certification?", ["Yes", "No"])).toBeNull();
+    expect(acceptOption("Can you confirm you have 5 years of SQL?", ["Yes", "No"])).toBeNull();
+  });
+
+  it("answers office attendance from the work arrangements", () => {
+    const label = "Are you open to working in-person in one of our offices 25% of the time?";
+    expect(resolveAnswer({ label, options: ["Yes", "No"] }, complete())).toBe("Yes");
+    const remoteOnly = complete();
+    remoteOnly.preferences.workModes = ["Remote"];
+    expect(resolveAnswer({ label, options: ["Yes", "No"] }, remoteOnly)).toBe("No");
+  });
+
+  it("answers former employment from the former employers list, only when the company is named", () => {
+    const p = complete();
+    p.background.formerEmployers = "Coinbase\nSolar Turbines";
+    const label = "Have you previously been employed by Coinbase in any capacity?";
+    expect(resolveAnswer({ label, options: ["Yes", "No"] }, p, new Map(), "Coinbase")).toBe("Yes");
+    expect(resolveAnswer({ label: "Have you previously been employed by Verkada?", options: ["Yes", "No"] }, p, new Map(), "Verkada")).toBe("No");
+    expect(resolveAnswer({ label: "Have you worked in a fast-paced team before?", options: ["Yes", "No"] }, p, new Map(), "Verkada")).toBeNull();
+  });
+
+  it("uses the saved answer when the profile's answer fits none of the choices", () => {
+    const q = { label: "How did you hear about this job?", options: ["Career Page", "LinkedIn", "Indeed"] };
+    const p = complete();
+    p.standard.heardAbout = "Company careers page";
+    expect(resolveAnswer(q, p, new Map([[questionKey(q.label), "LinkedIn"]]))).toBe("LinkedIn");
+    expect(resolveAnswer(q, p)).toBeNull();
+  });
+
+  it("reuses an answer given for one company at another", () => {
+    const general = generalizeLabel("Have you ever interviewed at Anthropic before?", "Anthropic");
+    expect(general).toBe("Have you ever interviewed at [Company] before?");
+    const saved = new Map([[questionKey(general), "No"]]);
+    expect(resolveAnswer({ label: "Have you ever interviewed at Coinbase before?", options: ["Yes", "No"] }, complete(), saved, "Coinbase")).toBe("No");
+    expect(generalizeLabel("Why Coinbase's mission?", "Coinbase")).toBe("Why [Company]'s mission?");
+    expect(generalizeLabel("Do you use Lambdas?", "Lambda")).toBe("Do you use Lambdas?");
+  });
+});
+
+describe("signed answer links", () => {
+  it("accepts its own token and rejects a changed one", async () => {
+    const { signValue, verifySigned } = await import("@/lib/crypto");
+    const id = "3f2b8c1e-9d4a-4c7b-8e2f-1a2b3c4d5e6f";
+    const token = signValue(id);
+    expect(verifySigned(token)).toBe(id);
+    expect(verifySigned(token.replace("3f2b", "4f2b"))).toBeNull();
+    expect(verifySigned(`${id}.${"a".repeat(32)}`)).toBeNull();
+    expect(verifySigned(id)).toBeNull();
+  });
+});
+
+describe("employment and education sections", () => {
+  it("reads month and year", () => {
+    expect(parseMonthYear("July 2025")).toEqual({ month: "July", year: "2025" });
+    expect(parseMonthYear("Sept. 2021")).toEqual({ month: "September", year: "2021" });
+    expect(parseMonthYear("07/2025")).toEqual({ month: "July", year: "2025" });
+    expect(parseMonthYear("2025-03")).toEqual({ month: "March", year: "2025" });
+    expect(parseMonthYear("soon")).toBeNull();
+  });
+  it("finds when the current job began in the resume", () => {
+    expect(currentRoleStart("Analyst, Finance Systems July 2025 to Present\nIntern Jan 2023 - Jun 2023")).toEqual({ month: "July", year: "2025" });
+    expect(currentRoleStart("Analyst Jan 2020 - Dec 2022")).toBeNull();
+  });
+  it("maps degrees and disciplines onto the form's choices", () => {
+    const degrees = ["Associate's Degree", "Bachelor's Degree", "Master of Business Administration (M.B.A.)", "Master's Degree", "Doctor of Philosophy (Ph.D.)"];
+    expect(degreeOption("MBA", degrees)).toBe("Master of Business Administration (M.B.A.)");
+    expect(degreeOption("M.S.", degrees)).toBe("Master's Degree");
+    expect(degreeOption("B.Tech", degrees)).toBe("Bachelor's Degree");
+    const disciplines = ["Accounting", "Business", "Business Administration", "Computer Science", "Information Systems", "Other"];
+    expect(disciplineOption("Management Sciences", disciplines, "MBA")).toBe("Business Administration");
+    expect(disciplineOption("Management Sciences", disciplines, "MS")).toBe("Other");
+    expect(disciplineOption("Computer Science", disciplines)).toBe("Computer Science");
+    expect(disciplineOption("Management Information Systems", disciplines)).toBe("Other");
+    expect(disciplineOption("Information System", disciplines)).toBe("Information Systems");
+  });
+  it("finds the school the way a prefix search lists it", () => {
+    const ucs = ["University of California - Berkeley", "University of California - Riverside", "University of California - San Diego"];
+    expect(schoolQueries("UC Riverside")).toEqual(["UC Riverside", "University of California", "UC"]);
+    expect(schoolOption("UC Riverside", ucs)).toBe("University of California - Riverside");
+    expect(schoolOption("UC San Diego", ucs)).toBe("University of California - San Diego");
+    expect(schoolOption("Stanford University", ucs)).toBeNull();
+  });
+  it("doesn't treat a past job's start date as the earliest start date", () => {
+    expect(resolveAnswer({ label: "Start date year", options: [] }, complete())).toBeNull();
+    expect(resolveAnswer({ label: "Earliest start date", options: [] }, complete())).toBe("2 weeks after offer");
   });
 });

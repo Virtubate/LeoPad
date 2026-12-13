@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isUsLocation, rankJobs, requiredYears, scoreJob, titleScore } from "@/lib/match";
+import { salaryRange } from "@/lib/salary";
 import { sponsorshipSignal } from "@/lib/sponsorship";
 import { containsTerm, normalize } from "@/lib/text";
 import type { Job, SearchProfile } from "@/lib/types";
@@ -20,6 +21,8 @@ function profile(overrides: Partial<SearchProfile> = {}): SearchProfile {
     remoteOk: true,
     maxPostedDays: 30,
     minScore: 40,
+    salaryMin: 0,
+    salaryMax: 0,
     ...overrides,
   };
 }
@@ -142,5 +145,27 @@ describe("sponsorship wording", () => {
     const { sponsorshipSignal } = await import("@/lib/sponsorship");
     expect(sponsorshipSignal("We do sponsor and take over sponsorship of employment visas for this role.")).toBe("yes");
     expect(sponsorshipSignal("We do not sponsor visas for this role.")).toBe("no");
+  });
+});
+
+describe("salary", () => {
+  it("reads yearly and hourly ranges from postings", () => {
+    expect(salaryRange("", "The base pay range is $150,000 - $200,000 USD.")).toEqual({ min: 150_000, max: 200_000 });
+    expect(salaryRange("$150K – $200K")).toEqual({ min: 150_000, max: 200_000 });
+    expect(salaryRange("Pay: $60 to $75 per hour")).toEqual({ min: 124_800, max: 156_000 });
+    expect(salaryRange("We raised $20 - $30 million")).toBeNull();
+    expect(salaryRange("No pay listed")).toBeNull();
+  });
+
+  it("drops jobs paying below the minimum and keeps jobs without stated pay", () => {
+    const low = job({ externalId: "low", description: `${job().description} Salary $70,000 - $90,000.` });
+    const high = job({ externalId: "high", title: "Product Analyst", description: `${job().description} Salary $150,000 - $190,000.` });
+    const none = job({ externalId: "none", title: "Internal Tools Analyst" });
+    const { matches, filtered } = rankJobs([low, high, none], profile({ salaryMin: 120_000, salaryMax: 180_000 }), NOW);
+    expect(filtered.map((f) => f.reason)).toContain("pays up to $90K, below your $120K minimum");
+    expect(matches.map((m) => m.job.externalId).sort()).toEqual(["high", "none"]);
+    const h = matches.find((m) => m.job.externalId === "high")!;
+    expect(h.notes).toContain("pays $150K–$190K");
+    expect(h.notes).toContain("reaches your target pay");
   });
 });

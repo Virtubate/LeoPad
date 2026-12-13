@@ -26,7 +26,8 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 | `src/lib/jobs.ts` | Refreshes stale boards in small batches under a database lock, and closes jobs that disappear from a board. |
 | `src/lib/matches.ts` | Scores the shared jobs for one user and stores the result; recomputes when jobs or the profile change. |
 | `src/lib/applications.ts` | Application statuses and repost detection. |
-| `src/lib/tailor.ts` | Tailoring prompt, OpenRouter call, reply validation, and the check for numbers that aren't in the resume. |
+| `src/lib/tailor.ts` | Tailoring prompt, reply validation, the word-for-word check against the resume, and the check for numbers that aren't in the resume. |
+| `src/lib/resume-pdf.ts` | Renders the tailored resume and cover letter as PDFs (Carlito, a Calibri-metric font in `assets/fonts`, OFL). |
 | `src/lib/application-profile.ts`, `answers.ts` | The application answers every portal asks for, the check that they're complete, and the rules that map a form's question onto them. |
 | `src/lib/application-store.ts`, `crypto.ts` | Stores application answers encrypted (AES-256-GCM, `LEOPAD_ENCRYPTION_KEY`) and the bank of questions forms asked that the answers didn't cover. |
 | `src/lib/fit.ts`, `fits.ts` | The full review of a job description against the resume, and the batches that run it for each user's top matches. |
@@ -46,6 +47,7 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 - `applications`: one row per user and job, with status `saved`, `applied`, `interviewing`, `offer`, `rejected` or `skipped`.
 - `application_profiles`: one per user, the application answers as encrypted JSON, plus whether they are complete.
 - `application_questions`: questions a form asked that the answers didn't cover, with the user's answer once given, keyed so the same question matches across companies.
+- `question_bank`: every such question across all users (no answers), shown on everyone's Answers page. `question_emails`: which questions, in which order, each questions email listed.
 - `job_fits`: per user and job, the full review: fit score, verdict, summary, each requirement with whether the resume meets it and the evidence, and gaps. Cleared when the user uploads a new resume.
 - `tailored_documents`: every generated resume and cover letter (JSON), per user, job and focus role, kept as versions.
 
@@ -59,7 +61,7 @@ Sign-up needs the `INVITE_CODE` secret; without it sign-up is closed, except on 
 
 ## Candidate profile rules
 
-The profile is the single source of truth about a candidate. Every generated resume, cover letter and form answer must trace back to it. Tailoring may reorder, shorten and reword, but never add employers, titles, numbers or skills the profile doesn't contain.
+The profile is the single source of truth about a candidate. Every generated resume, cover letter and form answer must trace back to it. Tailoring only reorders and leaves out lines of the resume; it never rewords them or adds employers, titles, numbers or skills.
 
 ## AI use and limits
 
@@ -67,7 +69,7 @@ Nothing is sent to the AI model until the user turns on AI reviews (dashboard, t
 
 ## Fit review
 
-Keyword ranking (title, skills, seniority) narrows 15,000 jobs to a few hundred. Then each user's top 60 keyword matches get a full review: the model reads the job's required and preferred qualifications and its day-to-day work, and compares each with what the resume shows the candidate actually doing (kind of work, domain, tools used hands-on, scope, years). A skill listed without matching experience counts as partial at most, and required qualifications outweigh preferred ones. The dashboard ranks reviewed jobs by this fit score and shows the requirement-by-requirement comparison. Reviews run from the dashboard four at a time, up to 120 per user per day. Auto-apply will only apply to good or strong fits.
+Keyword ranking (title, skills, seniority) narrows 15,000 jobs to a few hundred. Then each user's top 200 keyword matches get a full review, Greenhouse jobs first since auto-apply can send those: the model reads the job's required and preferred qualifications and its day-to-day work, and compares each with what the resume shows the candidate actually doing (kind of work, domain, tools used hands-on, scope, years). A skill listed without matching experience counts as partial at most, and required qualifications outweigh preferred ones. The dashboard ranks reviewed jobs by this fit score and shows the requirement-by-requirement comparison. Reviews run four at a time from the scheduled discover task and while the dashboard is open, up to 120 per user per day. A verdict is kept until the resume changes, so the good or strong fits form a queue that auto-apply works through at the user's daily limit, best score first. While that queue holds 3 days of applications (`BACKLOG_DAYS`), reviews pause for users with auto-apply on; job collection and keyword matching, which cost nothing, keep running.
 
 ## Application answers
 
@@ -75,7 +77,7 @@ Before LeoPad applies for anyone, they fill in `/application-profile`: contact d
 
 ## Tailoring
 
-From a match, "Tailor resume" opens `/tailor/[key]`. The user picks a focus role (one of their target titles or the posting's title) and LeoPad sends the resume text and the job description to OpenRouter (`OPENROUTER_API_KEY`, model `OPENROUTER_MODEL`, default `x-ai/grok-4.7`). The system prompt forbids adding employers, titles, dates, numbers, tools or certifications; the reply must be JSON, is validated and length-capped, and any number in it that doesn't appear in the resume is shown as a warning. Users get 25 generations a day. Without a key, development falls back to a sample that reorders the resume's own lines, and production returns an error. Results print to PDF through the browser's print dialog.
+From a match, "Tailor resume" opens `/tailor/[key]`. The user picks a focus role (one of their target titles or the posting's title) and LeoPad sends the resume text and the job description to OpenRouter (`OPENROUTER_API_KEY`, model `OPENROUTER_MODEL`). Recruiters spot rewritten resumes, so the model returns the resume's own sections, jobs and lines as JSON, copied word for word, with the lines that matter for the posting moved to the top of each job and list (it may leave out one line per job). `keepVerbatim` compares every piece with the uploaded text, ignoring spacing and punctuation, and drops anything reworded; a reply with more than a fifth reworded is rejected. The name, tagline and contact line come from the top of the uploaded resume, not from the model. The PDF follows a classic one-column layout: centered name and contact line, ruled section headings, dates flush right, bold lead-ins on bullets. The cover letter is written fresh under plain-language rules (no dashes as punctuation, no stock phrases, every claim backed by a resume fact) and saved with the resume. Users get 25 generations a day. Without a key, development falls back to a sample that reorders the resume's own lines, and production returns an error. Documents saved in the earlier rewritten format are not shown.
 
 ## Application inbox
 
@@ -85,7 +87,19 @@ Each user connects a Gmail account made for applications, with a Gmail app passw
 
 `src/lib/autoapply/run.ts` applies to one Greenhouse job at a time, per user lock. Before any browser opens it checks that the job is active, the answers are complete, the job isn't already applied to or a repost of an applied role, and the posting doesn't clash with the user's sponsorship needs or work arrangements (`rules.ts`). It then reads the job's questions from Greenhouse's public API; any required question the answers can't resolve goes on the Answers page and the job waits. The resume is a PDF of a fresh tailored version when "tailor my resume" is on, otherwise the original upload.
 
-`greenhouse.ts` opens the job's embed form in Browserbase (or local Chromium in development), fills text fields, picks combobox options with `resolveAnswer`, attaches the resume, and clicks Submit. If Greenhouse asks for an email security code, it waits up to two minutes for the code to reach the inbox. Every attempt is stored in `apply_attempts` with what was entered and a screenshot of the form; a confirmed submission marks the application applied. The scheduler (`/api/cron/run`) picks the user who waited longest and applies to their best good or strong fit, up to their daily limit.
+`greenhouse.ts` opens the job's embed form in Browserbase (or local Chromium in development), fills text fields, picks combobox options with `resolveAnswer`, attaches the resume, and clicks Submit. If Greenhouse asks for an email security code, it waits up to two minutes for the code to reach the inbox. When a tailored version was made, its cover letter is attached as a PDF too. Every attempt is stored in `apply_attempts` with what was entered, a screenshot of the form, the tailored document that was sent (`tailored_document_id`) and whether a cover letter went with it; a confirmed submission marks the application applied. The scheduler (`/api/cron/run`) picks the user who waited longest and applies to their best good or strong fit, up to their daily limit.
+
+`/api/cron/run?task=discover` (`src/lib/pipeline.ts`) does what an open dashboard does, for every user with auto-apply on: refreshes stale boards, re-ranks matches and reviews the next top matches, within a time budget.
+
+## Questions by email
+
+Questions no saved answer covers are emailed to the user's application inbox, from that same Gmail account over SMTP, one email per job listing all of its open questions, numbered, with lettered choices and `[LeoPad questions <id>]` in the subject (`src/lib/notify.ts`, `question-mail.ts`; the id is a `question_emails` row holding the question order). When the inbox sync sees a reply from the inbox's own address, each line like `1: b` or `2: Two weeks` above the quoted message answers that question; questions skipped or matching no choice go into the next email. Replies to the older one-question emails (`[LeoPad question <id>]`) are still read. Each email also carries a button to `/answer/<token>` (`src/lib/answer-links.ts`): the token is the email's id signed with a key derived from `LEOPAD_ENCRYPTION_KEY`, valid for 30 days, and opens a form for that email's questions only, without a sign-in. Viewing it changes nothing (mail scanners open links); answers are saved only on Submit, and only choices the form offered are accepted. `APP_URL` sets the address the links use. Jobs waiting on a question are retried once it's answered.
+
+Every question recorded for any user is also added to `question_bank` (label and choices only, with a count of how many users' forms asked it). The Answers page lists the bank questions a user hasn't met yet, so anyone can answer them before a form asks.
+
+## AI-written answers
+
+Required free-text questions that neither the answers nor the rules cover are sent, in one call per job, to the AI with the posting, the redacted resume and the user's "About you" notes (`src/lib/draft-answers.ts`, `drafting.ts`, daily `answer` quota). It writes first-person answers to motivation and fit questions ("Why this company?") grounded in the posting and the resume, and declines factual ones (dates, salary, notice period, legal), which are emailed as above. Written answers are used for that job only, never saved as the user's answer, and are marked "(written by AI)" in the attempt's recorded answers.
 
 ## Planned stages
 

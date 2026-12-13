@@ -9,6 +9,7 @@ interface Status {
   reviewedToday: number;
   available: boolean;
   consented: boolean;
+  backlogFull: boolean;
 }
 
 const MAX_ROUNDS = 20;
@@ -23,7 +24,7 @@ export function FitReviewer({ initial, dailyLimit }: { initial: Status; dailyLim
   const [total] = useState(initial.remaining);
 
   useEffect(() => {
-    if (started.current || !initial.available || !initial.consented || initial.remaining === 0 || initial.reviewedToday >= dailyLimit) return;
+    if (started.current || !initial.available || !initial.consented || initial.backlogFull || initial.remaining === 0 || initial.reviewedToday >= dailyLimit) return;
     started.current = true;
     void (async () => {
       setRunning(true);
@@ -35,7 +36,7 @@ export function FitReviewer({ initial, dailyLimit }: { initial: Status; dailyLim
         }
         setStatus(result.data);
         if (result.data.reviewed > 0) router.refresh();
-        if (result.data.reviewed === 0 || result.data.remaining === 0 || result.data.reviewedToday >= dailyLimit) break;
+        if (result.data.reviewed === 0 || result.data.backlogFull || result.data.remaining === 0 || result.data.reviewedToday >= dailyLimit) break;
       }
       setRunning(false);
     })();
@@ -46,7 +47,7 @@ export function FitReviewer({ initial, dailyLimit }: { initial: Status; dailyLim
     const done = Math.max(total - status.remaining, 0);
     return (
       <div className="flex items-center gap-3 text-sm text-slate-600">
-        <span>Reading job descriptions against your resume… {done}/{total}</span>
+        <span>AI is reading your top matches… {done} of {total} done</span>
         <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
           <div
             className="h-full rounded-full bg-emerald-500 transition-all"

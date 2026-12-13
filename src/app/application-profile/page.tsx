@@ -1,9 +1,10 @@
 import { requireUser } from "@/lib/auth";
 import { EMPTY_APPLICATION_PROFILE, type ApplicationProfile } from "@/lib/application-profile";
-import { getApplicationProfile, listQuestions } from "@/lib/application-store";
+import { getApplicationProfile, listBankQuestions, listQuestions } from "@/lib/application-store";
 import { encryptionProblem } from "@/lib/crypto";
 import { getProfile } from "@/lib/profiles-store";
 import { ApplicationProfileForm } from "@/components/ApplicationProfileForm";
+import { QuestionCards } from "@/components/QuestionCards";
 import { ApplicationEmail, AutoApplySettings } from "@/components/AutoApplySettings";
 import { getApplySettings } from "@/lib/autoapply/store";
 import { browserAvailable } from "@/lib/browser";
@@ -28,9 +29,10 @@ export default async function ApplicationProfilePage() {
   const user = await requireUser();
   const problem = encryptionProblem();
   const ready = problem === null;
-  const [saved, questions, account, settings] = await Promise.all([
+  const [saved, questions, bank, account, settings] = await Promise.all([
     ready ? getApplicationProfile(user.id) : null,
     listQuestions(user.id),
+    listBankQuestions(user.id),
     getEmailAccount(user.id),
     getApplySettings(user.id),
   ]);
@@ -41,23 +43,26 @@ export default async function ApplicationProfilePage() {
       : null;
   const initial = saved ?? prefill(await getProfile(user.id));
   return (
-    <div className="mx-auto max-w-3xl">
-      <h1 className="text-2xl font-semibold tracking-tight">Application answers</h1>
-      <p className="mt-1 text-slate-600">
-        Job portals ask the same questions over and over. Answer them once here and LeoPad fills every application from
-        these answers, exactly as you wrote them. It never guesses: if a form asks something new, LeoPad skips that job and
-        adds the question below for you to answer.
-      </p>
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Application answers</h1>
+        <p className="mt-1 max-w-4xl text-sm text-slate-600">
+          LeoPad fills every application from these answers. Terms and agreements are accepted for you, and open questions
+          like &quot;Why this company?&quot; are written by AI for each job. Anything else new is emailed to you, one email
+          per job, and shows up under &quot;Waiting on you&quot;.
+        </p>
+      </div>
       {!ready && (
         <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
           Saving answers isn&apos;t set up on this server yet. {problem}
         </p>
       )}
-      <div className="mt-6 space-y-6">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <AutoApplySettings initial={settings} ready={applyBlocker} />
         {ready && <ApplicationEmail account={account} />}
       </div>
-      <ApplicationProfileForm initial={initial} isNew={!saved} questions={questions} />
+      <QuestionCards questions={questions} bank={bank} />
+      <ApplicationProfileForm initial={initial} isNew={!saved} />
     </div>
   );
 }

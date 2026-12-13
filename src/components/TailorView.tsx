@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson, safeUrl } from "@/lib/client";
-import type { TailoredDocument } from "@/lib/tailor";
+import type { ResumeEntry, TailoredDocument } from "@/lib/tailor";
 
 interface Version {
   id: string;
@@ -113,40 +113,27 @@ export function TailorView(props: {
 
           <div className="grid gap-6 lg:grid-cols-[1fr_320px] print:block">
             <article className={`card p-8 print:border-0 print:p-0 print:shadow-none ${printing === "letter" ? "print:hidden" : ""}`}>
-              <header className="border-b border-slate-200 pb-4">
-                <h2 className="text-2xl font-semibold">{props.fullName || "Your name"}</h2>
-                {doc.contact && <p className="mt-1 text-sm text-slate-500">{doc.contact}</p>}
-                <p className="mt-1 font-medium text-indigo-700">{doc.headline}</p>
+              <header className="text-center">
+                <h2 className="text-2xl font-bold uppercase tracking-wide text-[#21386b]">{doc.header.name || props.fullName || "Your name"}</h2>
+                {doc.header.tagline && <p className="mt-1 text-xs font-semibold text-slate-500">{doc.header.tagline}</p>}
+                {doc.header.contact && <p className="mt-0.5 text-xs text-slate-700">{doc.header.contact}</p>}
               </header>
-              <p className="mt-4 text-sm leading-relaxed text-slate-700">{doc.summary}</p>
-              <Section title="Skills">
-                <p className="text-sm text-slate-700">{doc.skills.join(" · ")}</p>
-              </Section>
-              <Section title="Experience">
-                <div className="space-y-4">
-                  {doc.experience.map((role, i) => (
-                    <div key={i}>
-                      <div className="flex flex-wrap justify-between gap-2 text-sm">
-                        <span className="font-semibold text-slate-900">{role.title}{role.company && `, ${role.company}`}</span>
-                        <span className="text-slate-500">{[role.location, role.dates].filter(Boolean).join(" · ")}</span>
+              {doc.sections.map((section, i) => (
+                <Section key={i} title={section.title}>
+                  {section.paragraphs.map((p, j) => <p key={j} className="text-sm leading-relaxed text-slate-800">{p}</p>)}
+                  <Entries entries={section.entries} />
+                  {section.roles.map((role, j) => (
+                    <div key={j} className="mt-2">
+                      <div className="flex flex-wrap justify-between gap-2 text-sm font-bold text-slate-900">
+                        <span>{role.title}</span>
+                        <span>{role.dates}</span>
                       </div>
-                      <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-slate-700">
-                        {role.bullets.map((b, j) => <li key={j}>{b}</li>)}
-                      </ul>
+                      {role.subtitle && <p className="text-sm italic text-slate-500">{role.subtitle}</p>}
+                      <Entries entries={role.entries} />
                     </div>
                   ))}
-                </div>
-              </Section>
-              {doc.education.length > 0 && (
-                <Section title="Education">
-                  <ul className="space-y-1 text-sm text-slate-700">{doc.education.map((e, i) => <li key={i}>{e}</li>)}</ul>
                 </Section>
-              )}
-              {doc.certifications.length > 0 && (
-                <Section title="Certifications">
-                  <ul className="space-y-1 text-sm text-slate-700">{doc.certifications.map((c, i) => <li key={i}>{c}</li>)}</ul>
-                </Section>
-              )}
+              ))}
             </article>
 
             <aside className="space-y-4 print:hidden">
@@ -202,9 +189,28 @@ export function TailorView(props: {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="mt-5">
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">{title}</h3>
+    <section className="mt-4">
+      <h3 className="mb-1.5 border-b-[1.5px] border-[#21386b] pb-0.5 text-sm font-bold uppercase text-[#21386b]">{title}</h3>
       {children}
     </section>
+  );
+}
+
+function Entries({ entries }: { entries: ResumeEntry[] }) {
+  if (!entries.length) return null;
+  return (
+    <ul className="mt-1 space-y-1 text-sm text-slate-800">
+      {entries.map((e, i) => (
+        <li key={i} className={e.bullet ? "ml-7 list-disc" : "list-none"}>
+          <div className="flex justify-between gap-4">
+            <span>
+              {e.lead && <strong>{e.lead}: </strong>}
+              {e.text}
+            </span>
+            {e.date && <span className="shrink-0">{e.date}</span>}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -1,0 +1,6 @@
+.env*
+.pglite
+.leopad-local-key
+.neon
+node_modules
+.next

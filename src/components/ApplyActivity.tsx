@@ -4,7 +4,7 @@ import { safeUrl } from "@/lib/client";
 
 const ATTEMPT: Record<string, { label: string; className: string }> = {
   submitted: { label: "Submitted", className: "bg-emerald-50 text-emerald-700" },
-  dry_run: { label: "Test fill", className: "bg-slate-100 text-slate-700" },
+  dry_run: { label: "Test fill, not submitted", className: "bg-slate-100 text-slate-700" },
   needs_answers: { label: "Needs your answers", className: "bg-amber-50 text-amber-800" },
   skipped: { label: "Skipped", className: "bg-slate-100 text-slate-600" },
   failed: { label: "Failed", className: "bg-rose-50 text-rose-700" },
@@ -21,6 +21,28 @@ const EMAIL: Record<string, { label: string; className: string }> = {
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+export function ProofLinks({ attempt: a }: { attempt: Pick<AttemptView, "id" | "hasResume" | "hasCoverLetter" | "hasFormScreenshot" | "hasScreenshot" | "status"> }) {
+  const links = [
+    a.hasResume && { kind: "resume", label: "Resume sent" },
+    a.hasCoverLetter && { kind: "cover-letter", label: "Cover letter sent" },
+    a.hasFormScreenshot && { kind: "form", label: "Filled form" },
+    a.hasScreenshot && {
+      kind: "confirmation",
+      label: a.status === "submitted" ? "Confirmation page" : a.status === "dry_run" ? "Filled form (not submitted)" : "Final screen",
+    },
+  ].filter((l): l is { kind: string; label: string } => Boolean(l));
+  if (!links.length) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-3 text-xs font-medium">
+      {links.map((l) => (
+        <a key={l.kind} href={`/api/apply/proof/${a.id}/${l.kind}`} target="_blank" rel="noopener noreferrer" className="text-indigo-700 hover:underline">
+          {l.label} ↗
+        </a>
+      ))}
+    </div>
+  );
+}
 
 export function ApplyActivity({ attempts }: { attempts: AttemptView[] }) {
   if (!attempts.length) return null;
@@ -42,6 +64,7 @@ export function ApplyActivity({ attempts }: { attempts: AttemptView[] }) {
               <span className="ml-auto text-xs text-slate-500">{when(a.createdAt)}</span>
             </div>
             <p className="mt-1 text-sm text-slate-700">{a.reason}</p>
+            <ProofLinks attempt={a} />
             {(a.answers.length > 0 || a.hasScreenshot) && (
               <details className="mt-1 text-sm">
                 <summary className="cursor-pointer text-xs font-medium text-indigo-700">What LeoPad entered</summary>

@@ -1,13 +1,30 @@
-import { answerQuestion } from "@/lib/application-store";
+import { answerBankQuestion, answerQuestion } from "@/lib/application-store";
 import { error, guard, readJson } from "@/lib/http";
 
+type Item = { id: string; answer: string | null } | { key: string; answer: string };
+
+function parseItem(raw: unknown): Item | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const answer = typeof r.answer === "string" && r.answer.trim() ? r.answer.trim().slice(0, 2000) : null;
+  if (typeof r.key === "string" && r.key.length > 0 && r.key.length <= 300) return answer ? { key: r.key, answer } : null;
+  if (typeof r.id === "string" && /^[0-9a-f-]{36}$/i.test(r.id)) return { id: r.id, answer };
+  return null;
+}
+
+/** Saves one answer (`{id|key, answer}`) or a card's worth (`{answers: [...]}`). */
 export async function POST(request: Request) {
   const auth = await guard(request);
   if ("response" in auth) return auth.response;
   const body = await readJson(request);
-  const id = typeof body?.id === "string" ? body.id : "";
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return error(400, "Invalid request.");
-  const answer = typeof body?.answer === "string" && body.answer.trim() ? body.answer.trim().slice(0, 2000) : null;
-  if (!(await answerQuestion(auth.user.id, id, answer))) return error(404, "Question not found.");
+  const raw = Array.isArray(body?.answers) ? (body.answers as unknown[]).slice(0, 100) : [body];
+  const items = raw.map(parseItem);
+  if (!items.length || items.some((i) => i === null)) return error(400, "Invalid request.");
+  for (const item of items as Item[]) {
+    const ok = "key" in item
+      ? await answerBankQuestion(auth.user.id, item.key, item.answer)
+      : await answerQuestion(auth.user.id, item.id, item.answer);
+    if (!ok) return error(404, "Question not found.");
+  }
   return Response.json({ ok: true });
 }

@@ -21,3 +21,5 @@ npm-debug.log*
 
 # local encryption key for application answers
 .leopad-local-key
+.neon
+.vercel

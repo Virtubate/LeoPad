@@ -1,5 +1,5 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 // Gitignored; a random key per checkout, so local data never shares a key with anything else.
@@ -43,6 +43,31 @@ export function encrypt(plaintext: string): string {
   const cipher = createCipheriv("aes-256-gcm", k, iv);
   const body = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   return ["v1", iv, cipher.getAuthTag(), body].map((p) => (typeof p === "string" ? p : p.toString("base64url"))).join(".");
+}
+
+function linkSignature(value: string): string | null {
+  const k = key();
+  if (!k) return null;
+  const linkKey = createHash("sha256").update(k).update("leopad-answer-links").digest();
+  return createHmac("sha256", linkKey).update(value).digest("base64url").slice(0, 32);
+}
+
+/** "<value>.<signature>", for links that act on the user's behalf without a sign-in. */
+export function signValue(value: string): string {
+  const sig = linkSignature(value);
+  if (!sig) throw new Error("LEOPAD_ENCRYPTION_KEY is not set.");
+  return `${value}.${sig}`;
+}
+
+/** The value inside a token from `signValue`, or null when the signature doesn't match. */
+export function verifySigned(token: string): string | null {
+  const at = token.lastIndexOf(".");
+  if (at <= 0) return null;
+  const value = token.slice(0, at);
+  const expected = linkSignature(value);
+  const given = Buffer.from(token.slice(at + 1));
+  if (!expected || given.length !== expected.length) return null;
+  return timingSafeEqual(given, Buffer.from(expected)) ? value : null;
 }
 
 export function decrypt(sealed: string): string {

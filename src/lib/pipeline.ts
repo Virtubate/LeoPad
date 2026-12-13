@@ -1,0 +1,51 @@
+import "server-only";
+import { sql } from "./db";
+import { reviewNextBatch } from "./fits";
+import { jobsStatus, refreshBatch } from "./jobs";
+import { computeMatches, matchesAreStale } from "./matches";
+import { isProfileReady } from "./profile";
+import { getProfile } from "./profiles-store";
+
+export interface DiscoverResult {
+  boardsRefreshed: number;
+  boardsRemaining: number;
+  usersRanked: number;
+  fitsReviewed: number;
+}
+
+/**
+ * Does what an open dashboard would do, for every user with auto-apply on: refreshes stale
+ * boards, re-ranks matches, and reviews the next few top matches. Stops starting new work
+ * once `budgetMs` has passed, so the scheduler's request finishes in time.
+ */
+export async function discover(budgetMs: number): Promise<DiscoverResult> {
+  const deadline = Date.now() + budgetMs;
+  const result: DiscoverResult = { boardsRefreshed: 0, boardsRemaining: 0, usersRanked: 0, fitsReviewed: 0 };
+
+  // Leave at least half the budget for ranking and reviews.
+  while (Date.now() < deadline - budgetMs / 2) {
+    const batch = await refreshBatch();
+    result.boardsRefreshed += batch.refreshed;
+    result.boardsRemaining = batch.remaining;
+    if (batch.busy || batch.refreshed === 0 || batch.remaining === 0) break;
+  }
+  if ((await jobsStatus()).activeJobs === 0) return result;
+
+  const users = await sql<{ user_id: string }>(
+    `select s.user_id from apply_settings s
+     join application_profiles p on p.user_id = s.user_id and p.complete
+     where s.enabled order by s.user_id`,
+  );
+  for (const { user_id: userId } of users) {
+    if (Date.now() > deadline) break;
+    const saved = await getProfile(userId);
+    if (!isProfileReady(saved?.profile ?? null)) continue;
+    if (await matchesAreStale(userId)) {
+      await computeMatches(userId, saved!.profile);
+      result.usersRanked++;
+    }
+    if (Date.now() > deadline) break;
+    result.fitsReviewed += (await reviewNextBatch(userId)).reviewed;
+  }
+  return result;
+}

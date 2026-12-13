@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { DAILY_REVIEWS, fitStatus } from "@/lib/fits";
+import Link from "next/link";
+import { getApplySettings } from "@/lib/autoapply/store";
+import { BACKLOG_DAYS, DAILY_REVIEWS, fitStatus, REVIEW_POOL, reviewSummary } from "@/lib/fits";
 import { jobsStatus } from "@/lib/jobs";
 import { computeMatches, listMatches, matchesAreStale } from "@/lib/matches";
 import { isProfileReady } from "@/lib/profile";
@@ -24,6 +26,9 @@ export default async function Dashboard() {
   }
   const matches = status.activeJobs > 0 ? await listMatches(user.id) : [];
   const fits = await fitStatus(user.id);
+  const settings = await getApplySettings(user.id);
+  const summary = await reviewSummary(user.id, settings.minVerdict);
+  const fitWord = settings.minVerdict === "strong" ? "strong" : "good or strong";
 
   return (
     <div className="space-y-6">
@@ -34,7 +39,7 @@ export default async function Dashboard() {
           </h1>
           <p className="mt-1 text-slate-600">
             {status.activeJobs > 0
-              ? `${matches.length} roles fit your profile out of ${status.activeJobs.toLocaleString("en-US")} open jobs.`
+              ? `${matches.length} of ${status.activeJobs.toLocaleString("en-US")} open jobs match your profile's titles and skills.`
               : "LeoPad is collecting jobs for the first time."}
           </p>
         </div>
@@ -43,6 +48,30 @@ export default async function Dashboard() {
           <FitReviewer initial={fits} dailyLimit={DAILY_REVIEWS} />
         </div>
       </div>
+      {fits.consented && status.activeJobs > 0 && (
+        <div className="card space-y-1 p-4 text-sm text-slate-700">
+          <p>
+            <span className="font-medium">AI review:</span> {summary.reviewed} jobs read against your resume
+            {fits.backlogFull
+              ? `. Paused: ${summary.queued} good fits already wait, more than ${BACKLOG_DAYS} days of applications at your daily limit. Reading resumes when the queue runs low, so new postings still get a look.`
+              : fits.remaining > 0
+                ? `, ${fits.remaining} of your top ${REVIEW_POOL} matches still to read (up to ${DAILY_REVIEWS} a day, in the background).`
+                : `; all of your top ${REVIEW_POOL} matches are read. New jobs are read as they appear.`}{" "}
+            A job is read once; its verdict is kept.
+          </p>
+          <p>
+            <span className="font-medium">Waiting to be sent:</span> {summary.queued} {fitWord} fits.{" "}
+            {settings.enabled
+              ? `Auto-apply sends up to ${settings.dailyLimit} a day, best fit first, and marks each one Applied.`
+              : <>Auto-apply is off. <Link className="text-indigo-700 underline" href="/application-profile">Turn it on</Link> and set how many to send a day.</>}
+          </p>
+          {summary.manual > 0 && (
+            <p className="text-slate-500">
+              {summary.manual} more {fitWord} fits are on job sites LeoPad can&apos;t apply to yet (Lever, Ashby). Use their Apply button.
+            </p>
+          )}
+        </div>
+      )}
       {fits.available && !fits.consented && status.activeJobs > 0 && (
         <AiConsentCard purpose="Check how well your experience fits each job" />
       )}

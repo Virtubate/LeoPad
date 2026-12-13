@@ -12,6 +12,12 @@ export function openRouterConfig(): { apiKey: string; model: string } | null {
   return { apiKey, model: process.env.OPENROUTER_MODEL?.trim() || DEFAULT_MODEL };
 }
 
+export class OutOfCreditsError extends Error {
+  constructor() {
+    super("The OpenRouter account is out of credits. Add credits at openrouter.ai/settings/credits.");
+  }
+}
+
 export async function callOpenRouter(
   apiKey: string,
   model: string,
@@ -30,6 +36,7 @@ export async function callOpenRouter(
     }),
     signal: AbortSignal.timeout(options.timeoutMs ?? 90_000),
   });
+  if (resp.status === 402) throw new OutOfCreditsError();
   if (!resp.ok) throw new Error(`OpenRouter returned HTTP ${resp.status}`);
   const data = await resp.json();
   const content = data?.choices?.[0]?.message?.content;

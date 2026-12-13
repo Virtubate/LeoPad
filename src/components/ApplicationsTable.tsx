@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { postJson, safeUrl } from "@/lib/client";
+import { ProofLinks } from "./ApplyActivity";
 
 export interface ApplicationRow {
   jobKey: string;
@@ -14,6 +15,8 @@ export interface ApplicationRow {
   appliedAt: string | null;
   updatedAt: string;
   closed: boolean;
+  /** The submission LeoPad made, when it applied automatically. */
+  proof: ComponentProps<typeof ProofLinks>["attempt"] | null;
 }
 
 const STATUS_OPTIONS = ["saved", "applied", "interviewing", "offer", "rejected"];
@@ -97,6 +100,7 @@ export function ApplicationsTable({ initial }: { initial: ApplicationRow[] }) {
                     {r.company}
                     {r.closed && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs">Posting closed</span>}
                   </div>
+                  {r.proof && <ProofLinks attempt={r.proof} />}
                 </td>
                 <td className="px-4 py-3">
                   <select

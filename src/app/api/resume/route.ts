@@ -1,6 +1,24 @@
+import { currentUser } from "@/lib/auth";
+import { sql } from "@/lib/db";
 import { error, guard, readBody } from "@/lib/http";
 import { saveResumeText } from "@/lib/profiles-store";
 import { extractPdfText, MAX_RESUME_BYTES, suggestFromResume } from "@/lib/resume";
+
+/** The uploaded resume PDF, shown in the browser, for the signed-in user only. */
+export async function GET() {
+  const user = await currentUser();
+  if (!user) return error(401, "Sign in first.");
+  const [row] = await sql<{ resume_pdf: Buffer | null }>("select resume_pdf from profiles where user_id = $1", [user.id]);
+  if (!row?.resume_pdf?.length) return error(404, "No resume uploaded yet.");
+  return new Response(new Uint8Array(row.resume_pdf), {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": 'inline; filename="resume.pdf"',
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
 
 export async function POST(request: Request) {
   const auth = await guard(request);

@@ -3,6 +3,7 @@ import { EMPTY_APPLICATION_PROFILE } from "@/lib/application-profile";
 import { conflictReason, workModeOf } from "@/lib/autoapply/rules";
 import { greenhouseIds } from "@/lib/autoapply/greenhouse";
 import { classifyEmail, extractCode, matchApplication } from "@/lib/email-classify";
+import { extractPdfText } from "@/lib/resume";
 import { renderResumePdf } from "@/lib/resume-pdf";
 
 describe("classifyEmail", () => {
@@ -64,10 +65,19 @@ describe("auto-apply helpers", () => {
 
   it("renders a tailored resume as a PDF", async () => {
     const pdf = await renderResumePdf("Rahul M", {
-      headline: "Business Systems Analyst", contact: "San Diego, CA", summary: "Analyst with ERP experience — “quoted”.",
-      skills: ["SQL", "NetSuite"], experience: [{ title: "Analyst", company: "Acme", location: "San Diego", dates: "2021–2024", bullets: ["Did things ✓"] }],
-      education: ["MS, Information Systems"], certifications: [], coverLetter: "", changes: [],
+      version: 2,
+      header: { name: "RAHUL M", tagline: "SYSTEMS | DATA", contact: "San Diego, CA | linkedin.com/in/rahul" },
+      sections: [
+        { title: "Summary", paragraphs: ["Analyst with ERP experience — “quoted”."], entries: [], roles: [] },
+        { title: "Skills", paragraphs: [], entries: [{ lead: "Data", text: "SQL, NetSuite", date: "", bullet: false }], roles: [] },
+        {
+          title: "Experience", paragraphs: [], entries: [],
+          roles: [{ title: "Analyst", dates: "2021–2024", subtitle: "Acme · San Diego", entries: [{ lead: "Ops", text: "Did things ✓ ".repeat(30), date: "", bullet: true }] }],
+        },
+      ],
+      coverLetter: "", changes: [],
     });
     expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
+    expect(await extractPdfText(pdf)).toContain("Did things");
   });
 });

@@ -14,5 +14,6 @@ export async function acquireLock(name: string, seconds: number): Promise<boolea
 }
 
 export async function releaseLock(name: string): Promise<void> {
-  await sql("update locks set locked_until = now() where name = $1", [name]);
+  // In the past, so an acquire in the same clock tick (PGlite's clock is coarse) succeeds.
+  await sql("update locks set locked_until = now() - interval '1 second' where name = $1", [name]);
 }

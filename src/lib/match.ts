@@ -1,3 +1,4 @@
+import { formatSalary, salaryRange } from "./salary";
 import { sponsorshipSignal } from "./sponsorship";
 import { containsTerm, normalize } from "./text";
 import type { Job, Match, SearchProfile } from "./types";
@@ -9,6 +10,7 @@ const SENIORITY_WEIGHT = 15;
 const SKILL_SATURATION = 18;
 const STALE_PENALTY = 5;
 const PREFERRED_LOCATION_BONUS = 3;
+const SALARY_TARGET_BONUS = 3;
 
 const TITLE_NOISE = new Set(["sr", "senior", "jr", "junior", "i", "ii", "iii", "iv", "&", "and", "of", "the", "-", "/", "lead"]);
 const TOO_SENIOR = /\b(principal|staff|director|head of|vp|vice president|chief|distinguished)\b/i;
@@ -159,6 +161,12 @@ export function scoreJob(job: Job, profile: SearchProfile, now: Date = new Date(
     total += PREFERRED_LOCATION_BONUS;
     notes.push("preferred location");
   }
+  const salary = salaryRange(job.compensation, job.description);
+  if (salary && !job.compensation) notes.push(`pays ${formatSalary(salary.min)}–${formatSalary(salary.max)}`);
+  if (salary && profile.salaryMax > 0 && salary.max >= profile.salaryMax) {
+    total += SALARY_TARGET_BONUS;
+    notes.push("reaches your target pay");
+  }
 
   return {
     job,
@@ -171,6 +179,7 @@ export function scoreJob(job: Job, profile: SearchProfile, now: Date = new Date(
     notes,
     locations: job.location ? [job.location] : [],
     postingCount: 1,
+    salary,
   };
 }
 
@@ -191,6 +200,10 @@ export function rankJobs(jobs: Job[], profile: SearchProfile, now: Date = new Da
     const match = scoreJob(job, profile, now);
     if (profile.needsSponsorship && match.sponsorship === "no") {
       filtered.push({ job, reason: "posting says no visa sponsorship" });
+      continue;
+    }
+    if (profile.salaryMin > 0 && match.salary && match.salary.max < profile.salaryMin) {
+      filtered.push({ job, reason: `pays up to ${formatSalary(match.salary.max)}, below your ${formatSalary(profile.salaryMin)} minimum` });
       continue;
     }
     if (match.score < profile.minScore) {

@@ -42,16 +42,39 @@ export interface AttemptView {
   reason: string;
   answers: { label: string; value: string }[];
   hasScreenshot: boolean;
+  hasFormScreenshot: boolean;
+  hasResume: boolean;
+  hasCoverLetter: boolean;
   createdAt: string;
+}
+
+export type ProofKind = "confirmation" | "form" | "resume" | "cover-letter";
+
+const PROOF_COLUMN: Record<ProofKind, string> = {
+  confirmation: "screenshot",
+  form: "form_screenshot",
+  resume: "resume_pdf",
+  "cover-letter": "cover_letter_pdf",
+};
+
+/** One stored proof file of an attempt: a screenshot or a PDF that was uploaded. */
+export async function attemptProof(userId: string, id: string, kind: ProofKind): Promise<Buffer | null> {
+  const [row] = await sql<{ file: Buffer | null }>(
+    `select ${PROOF_COLUMN[kind]} as file from apply_attempts where id = $1 and user_id = $2`,
+    [id, userId],
+  );
+  return row?.file ? Buffer.from(row.file) : null;
 }
 
 export async function listAttempts(userId: string, limit = 40): Promise<AttemptView[]> {
   const rows = await sql<{
     id: string; job_key: string; title: string | null; company: string | null; url: string | null; mode: string; status: string;
     reason: string; answers: { label: string; value: string }[] | null; has_screenshot: boolean; created_at: Date;
+    has_form: boolean; has_resume: boolean; has_cover: boolean;
   }>(
     `select t.id, t.job_key, j.title, j.company, j.url, t.mode, t.status, t.reason, t.answers,
-            t.screenshot is not null as has_screenshot, t.created_at
+            t.screenshot is not null as has_screenshot, t.created_at, t.form_screenshot is not null as has_form,
+            coalesce(length(t.resume_pdf), 0) > 0 as has_resume, coalesce(length(t.cover_letter_pdf), 0) > 0 as has_cover
      from apply_attempts t left join jobs j on j.key = t.job_key
      where t.user_id = $1 order by t.created_at desc limit $2`,
     [userId, limit],
@@ -59,6 +82,7 @@ export async function listAttempts(userId: string, limit = 40): Promise<AttemptV
   return rows.map((r) => ({
     id: r.id, jobKey: r.job_key, title: r.title ?? r.job_key, company: r.company ?? "", url: r.url ?? "",
     mode: r.mode, status: r.status, reason: r.reason, answers: r.answers ?? [], hasScreenshot: r.has_screenshot,
+    hasFormScreenshot: r.has_form, hasResume: r.has_resume, hasCoverLetter: r.has_cover,
     createdAt: new Date(r.created_at).toISOString(),
   }));
 }

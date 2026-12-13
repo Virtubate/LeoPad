@@ -1,6 +1,6 @@
 import type { Page } from "playwright-core";
 import type { ApplicationProfile } from "../application-profile";
-import { resolveAnswer, type FormQuestion } from "../answers";
+import { degreeOption, disciplineOption, resolveAnswer, schoolOption, schoolQueries, type FormQuestion } from "../answers";
 import { decodeEntities } from "../text";
 
 export interface FilledAnswer {
@@ -14,12 +14,18 @@ export interface FillResult {
   answers: FilledAnswer[];
   unanswered: FormQuestion[];
   screenshot: Buffer | null;
+  /** The whole filled form, taken just before Submit is clicked. */
+  formScreenshot?: Buffer | null;
 }
 
 export interface FillContext {
   profile: ApplicationProfile;
   savedAnswers: Map<string, string>;
+  company: string;
+  /** When the current job began, for the employment section. */
+  currentStart: { month: string; year: string } | null;
   resume: { name: string; buffer: Buffer };
+  coverLetter: { name: string; buffer: Buffer } | null;
   submit: boolean;
   /** Resolves with the code from the application inbox, or null when none arrives. */
   getCode: (since: Date) => Promise<string | null>;
@@ -46,6 +52,7 @@ export async function precheckGreenhouse(
   jobKey: string,
   profile: ApplicationProfile,
   savedAnswers: Map<string, string>,
+  company?: string,
 ): Promise<{ unanswered: FormQuestion[] } | { error: string }> {
   const ids = greenhouseIds(jobKey);
   if (!ids) return { error: "Not a Greenhouse job." };
@@ -76,7 +83,7 @@ export async function precheckGreenhouse(
     if (!q.required || q.fields.every((f) => SKIP_FIELDS.has(f.name) || f.type === "input_hidden")) continue;
     const label = decodeEntities(q.label).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     const options = q.fields.flatMap((f) => (f.values ?? []).map((v) => decodeEntities(v.label)));
-    if (resolveAnswer({ label, options }, profile, savedAnswers) === null) unanswered.push({ label, options });
+    if (resolveAnswer({ label, options }, profile, savedAnswers, company) === null) unanswered.push({ label, options });
   }
   return { unanswered };
 }
@@ -118,9 +125,10 @@ async function readFields(page: Page): Promise<DomField[]> {
 const OPTION = '[role="option"]:visible';
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-async function comboboxOptions(page: Page, id: string): Promise<string[]> {
+async function comboboxOptions(page: Page, id: string, typed?: string): Promise<string[]> {
   const input = page.locator(`[id="${id}"]`);
   await input.click();
+  if (typed) await input.fill(typed);
   const options = page.locator(OPTION);
   await options.first().waitFor({ timeout: 5000 }).catch(() => undefined);
   const texts = (await options.allTextContents()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
@@ -143,6 +151,64 @@ async function chooseCombobox(page: Page, id: string, value: string, typed = val
   }
 }
 
+/**
+ * Greenhouse's employment and education sections ("company-name-0", "school--0", ...): the first
+ * employment row is the current job, education rows follow the profile's order. Returns null for
+ * other fields; `value` is null when the profile can't fill it.
+ */
+async function fillHistoryField(page: Page, field: DomField, ctx: FillContext): Promise<{ label: string; value: string | null } | null> {
+  const employment = field.id.match(/^(company-name|title|start-date-month|start-date-year|end-date-month|end-date-year)-(\d+)$/);
+  const education = field.id.match(/^(school|degree|discipline)--(\d+)$/);
+  if (!employment && !education) return null;
+  const { background } = ctx.profile;
+  const fill = async (value: string) => {
+    await page.locator(`[id="${field.id}"]`).fill(value);
+    return value;
+  };
+
+  if (employment) {
+    const [, part, index] = employment;
+    const label = `Current job: ${part.replace(/-/g, " ")}`;
+    if (index !== "0") return { label, value: null };
+    switch (part) {
+      case "company-name":
+        return { label, value: background.currentEmployer ? await fill(background.currentEmployer) : null };
+      case "title":
+        return { label, value: background.currentTitle ? await fill(background.currentTitle) : null };
+      case "start-date-month":
+        return { label, value: ctx.currentStart && (await chooseCombobox(page, field.id, ctx.currentStart.month)) ? ctx.currentStart.month : null };
+      case "start-date-year":
+        return { label, value: ctx.currentStart ? await fill(ctx.currentStart.year) : null };
+      default: {
+        // The current job has no end date; ticking "Current role" removes the end-date fields.
+        const current = page.locator('[id="current-role-0_1"]');
+        if (await current.count()) {
+          if (await current.isChecked()) return { label: `${label} (current role)`, value: "none" };
+          await current.check();
+          return { label: "Current role", value: "Yes" };
+        }
+        return { label, value: null };
+      }
+    }
+  }
+
+  const [, part, index] = education!;
+  const label = `Education ${Number(index) + 1}: ${part}`;
+  const ed = background.education[Number(index)];
+  if (!ed) return { label, value: null };
+  if (part === "school") {
+    for (const query of schoolQueries(ed.school)) {
+      const choice = schoolOption(ed.school, await comboboxOptions(page, field.id, query));
+      if (choice && (await chooseCombobox(page, field.id, choice, query))) return { label, value: choice };
+    }
+    for (const other of ["0 - Other", "Other"]) if (await chooseCombobox(page, field.id, other, "Other")) return { label, value: `${other} (${ed.school})` };
+    return { label, value: null };
+  }
+  const options = await comboboxOptions(page, field.id);
+  const choice = part === "degree" ? degreeOption(ed.degree, options) : disciplineOption(ed.field, options, ed.degree);
+  return { label, value: choice && (await chooseCombobox(page, field.id, choice)) ? choice : null };
+}
+
 const CONFIRMED = /thank you for (applying|your application|your interest)|application (has been )?(submitted|received)|we('ve| have) received your application/i;
 const CODE_PROMPT = /(security|verification) code/i;
 
@@ -156,8 +222,9 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
     const target = (await form.isVisible().catch(() => false)) ? form : page;
     return Buffer.from(await target.screenshot({ type: "jpeg", quality: 70 }));
   };
+  let formScreenshot: Buffer | null = null;
   const done = async (status: FillResult["status"], reason: string): Promise<FillResult> => ({
-    status, reason, answers, unanswered, screenshot: await shot().catch(() => null),
+    status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot,
   });
 
   await page.goto(
@@ -166,58 +233,78 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
   );
   await page.locator("#first_name").waitFor({ timeout: 30_000 });
 
-  for (const field of await readFields(page)) {
-    const label = field.label;
-    if (field.kind === "file") {
-      if (field.id === "resume") {
-        await page.locator('[id="resume"]').setInputFiles({ name: ctx.resume.name, mimeType: "application/pdf", buffer: ctx.resume.buffer });
-        answers.push({ label: "Resume", value: ctx.resume.name });
-      } else if (field.required) {
-        unanswered.push({ label: label || field.id, options: [] });
+  // Some questions only appear after another is answered (race after "Hispanic/Latino?"),
+  // so the form is read again until no new fields show up.
+  const seen = new Set<string>();
+  for (let pass = 0; pass < 3; pass++) {
+    const fresh = (await readFields(page)).filter((f) => !seen.has(f.id));
+    if (!fresh.length) break;
+    for (const field of fresh) {
+      seen.add(field.id);
+      const label = field.label;
+      if (field.kind === "file") {
+        if (field.id === "resume") {
+          await page.locator('[id="resume"]').setInputFiles({ name: ctx.resume.name, mimeType: "application/pdf", buffer: ctx.resume.buffer });
+          answers.push({ label: "Resume", value: ctx.resume.name });
+        } else if (field.id === "cover_letter" && ctx.coverLetter) {
+          await page.locator('[id="cover_letter"]').setInputFiles({ name: ctx.coverLetter.name, mimeType: "application/pdf", buffer: ctx.coverLetter.buffer });
+          answers.push({ label: "Cover letter", value: ctx.coverLetter.name });
+        } else if (field.id === "cover_letter" && field.required) {
+          return done("failed", "This form requires a cover letter. Turn on resume tailoring so LeoPad writes one.");
+        } else if (field.required) {
+          unanswered.push({ label: label || field.id, options: [] });
+        }
+        continue;
       }
-      continue;
-    }
-    if (field.id === "country") {
-      const country = ctx.profile.contact.country || "United States";
-      if (await chooseCombobox(page, field.id, country)) answers.push({ label: "Country", value: country });
-      else if (field.required) unanswered.push({ label: "Country", options: [] });
-      continue;
-    }
-    if (field.id === "candidate-location") {
-      const city = ctx.profile.contact.city;
-      const place = [city, ctx.profile.contact.state].filter(Boolean).join(", ");
-      if (city && (await chooseCombobox(page, field.id, city, place))) answers.push({ label: "Location", value: place });
-      else if (field.required) unanswered.push({ label: label || "Location", options: [] });
-      continue;
-    }
-    if (field.kind === "checkbox-group") {
-      const value = resolveAnswer({ label, options: field.options }, ctx.profile, ctx.savedAnswers);
-      if (value) {
-        await page.getByLabel(value, { exact: true }).check();
+      if (field.id === "country") {
+        const country = ctx.profile.contact.country || "United States";
+        if (await chooseCombobox(page, field.id, country)) answers.push({ label: "Country", value: country });
+        else if (field.required) unanswered.push({ label: "Country", options: [] });
+        continue;
+      }
+      if (field.id === "candidate-location") {
+        const city = ctx.profile.contact.city;
+        const place = [city, ctx.profile.contact.state].filter(Boolean).join(", ");
+        if (city && (await chooseCombobox(page, field.id, city, place))) answers.push({ label: "Location", value: place });
+        else if (field.required) unanswered.push({ label: label || "Location", options: [] });
+        continue;
+      }
+      const section = await fillHistoryField(page, field, ctx);
+      if (section) {
+        if (section.value) answers.push({ label: section.label, value: section.value });
+        else if (field.required) unanswered.push({ label: section.label, options: [] });
+        continue;
+      }
+      if (field.kind === "checkbox-group") {
+        const value = resolveAnswer({ label, options: field.options }, ctx.profile, ctx.savedAnswers, ctx.company);
+        if (value) {
+          await page.getByLabel(value, { exact: true }).check();
+          answers.push({ label, value });
+        } else if (field.required) {
+          unanswered.push({ label, options: field.options });
+        }
+        continue;
+      }
+      const options = field.kind === "combobox" ? await comboboxOptions(page, field.id) : [];
+      const value = resolveAnswer({ label, options }, ctx.profile, ctx.savedAnswers, ctx.company);
+      if (!value) {
+        if (field.required) unanswered.push({ label, options });
+        continue;
+      }
+      if (field.kind === "combobox") {
+        if (await chooseCombobox(page, field.id, value)) answers.push({ label, value });
+        else if (field.required) unanswered.push({ label, options });
+      } else {
+        await page.locator(`[id="${field.id}"]`).fill(value);
         answers.push({ label, value });
-      } else if (field.required) {
-        unanswered.push({ label, options: field.options });
       }
-      continue;
-    }
-    const options = field.kind === "combobox" ? await comboboxOptions(page, field.id) : [];
-    const value = resolveAnswer({ label, options }, ctx.profile, ctx.savedAnswers);
-    if (!value) {
-      if (field.required) unanswered.push({ label, options });
-      continue;
-    }
-    if (field.kind === "combobox") {
-      if (await chooseCombobox(page, field.id, value)) answers.push({ label, value });
-      else if (field.required) unanswered.push({ label, options });
-    } else {
-      await page.locator(`[id="${field.id}"]`).fill(value);
-      answers.push({ label, value });
     }
   }
 
   if (unanswered.length) return done("needs_answers", `${unanswered.length} questions your answers don't cover.`);
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
+  formScreenshot = await shot().catch(() => null);
   const submittedAt = new Date();
   await page.getByRole("button", { name: /submit application/i }).click();
   for (let step = 0; step < 2; step++) {

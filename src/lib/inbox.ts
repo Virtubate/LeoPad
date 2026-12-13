@@ -2,9 +2,11 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
+import { answerFromDigestReply, answerFromReply } from "./application-store";
 import { decrypt, encrypt } from "./crypto";
 import { sql } from "./db";
 import { classifyEmail, extractCode, matchApplication, type EmailCategory } from "./email-classify";
+import { isReply, parseDigestTag, parseQuestionTag } from "./question-mail";
 import { htmlToText } from "./text";
 
 const FIRST_SYNC_DAYS = 14;
@@ -104,6 +106,16 @@ export async function syncInbox(userId: string): Promise<{ added: number }> {
         const subject = (mail.subject ?? "").slice(0, 500);
         const body = (mail.text || htmlToText(typeof mail.html === "string" ? mail.html : "")).slice(0, 20_000);
         const category = classifyEmail(subject, body);
+        const digestId = parseDigestTag(subject);
+        const questionId = parseQuestionTag(subject);
+        if (digestId || questionId) {
+          // Only the inbox owner's own reply counts; LeoPad's outgoing question lands here too.
+          if (isReply(subject) && from?.address?.toLowerCase() === account.address.toLowerCase()) {
+            if (digestId) await answerFromDigestReply(userId, digestId, mail.text ?? body);
+            else if (questionId) await answerFromReply(userId, questionId, mail.text ?? body);
+          }
+          continue;
+        }
         const email = { fromAddress: from?.address ?? "", fromName: from?.name ?? "", subject, body };
         const jobKey = matchApplication(email, known);
         const rows = await sql(

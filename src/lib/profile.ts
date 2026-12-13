@@ -18,6 +18,8 @@ export const EMPTY_PROFILE: SearchProfile = {
   remoteOk: true,
   maxPostedDays: 30,
   minScore: 45,
+  salaryMin: 0,
+  salaryMax: 0,
 };
 
 const LIMITS = { listItems: 80, itemLength: 80, name: 120 };
@@ -58,6 +60,8 @@ export function sanitizeProfile(input: Record<string, unknown>): SearchProfile {
     remoteOk: Boolean(input.remoteOk),
     maxPostedDays: clampNumber(input.maxPostedDays, 1, 365, 30),
     minScore: clampNumber(input.minScore, 0, 100, 45),
+    salaryMin: Math.round(clampNumber(input.salaryMin, 0, 2_000_000, 0)),
+    salaryMax: Math.round(clampNumber(input.salaryMax, 0, 2_000_000, 0)),
   };
 }
 

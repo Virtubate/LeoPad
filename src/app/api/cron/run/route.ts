@@ -1,9 +1,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { after } from "next/server";
 import { runScheduledStep } from "@/lib/autoapply/run";
 import { sql } from "@/lib/db";
 import { error } from "@/lib/http";
 import { syncInbox } from "@/lib/inbox";
 import { acquireLock, releaseLock } from "@/lib/locks";
+import { sendQuestionEmails } from "@/lib/notify";
+import { discover } from "@/lib/pipeline";
 
 export const maxDuration = 300;
 
@@ -15,23 +18,61 @@ function authorized(request: Request): boolean {
   return timingSafeEqual(digest(given), digest(secret));
 }
 
-/** Called by an outside scheduler: syncs every inbox, then sends at most one application. */
-async function run(request: Request) {
-  if (!authorized(request)) return error(401, "Unauthorized.");
-  if (!(await acquireLock("cron", 290))) return Response.json({ skipped: "already running" });
+/** Finds and reviews new jobs for users with auto-apply on. */
+async function runDiscover() {
+  if (!(await acquireLock("cron:discover", 290))) return { skipped: "already running" };
+  try {
+    return await discover(200_000);
+  } finally {
+    await releaseLock("cron:discover");
+  }
+}
+
+/** Syncs every inbox, emails new questions, then sends at most one application. */
+async function runApply() {
+  if (!(await acquireLock("cron", 290))) return { skipped: "already running" };
   try {
     const accounts = await sql<{ user_id: string }>(
       "select user_id from email_accounts where status <> 'error' or last_sync_at < now() - interval '1 hour'",
     );
     let synced = 0;
+    let questionsEmailed = 0;
     for (const a of accounts) {
       await syncInbox(a.user_id).then(() => synced++, () => undefined);
+      questionsEmailed += await sendQuestionEmails(a.user_id).catch(() => 0);
     }
     const step = await runScheduledStep();
-    return Response.json({ synced, applied: step.result ? { status: step.result.status, reason: step.result.reason } : null });
+    return {
+      synced,
+      questionsEmailed,
+      applied: step.result ? { status: step.result.status, reason: step.result.reason } : null,
+    };
   } finally {
     await releaseLock("cron");
   }
+}
+
+/**
+ * Schedulers like cron-job.org stop waiting after 30 seconds and switch off jobs that keep
+ * "failing", so the work runs after the reply; `?wait=1` waits for it instead.
+ */
+async function run(request: Request) {
+  if (!authorized(request)) return error(401, "Unauthorized.");
+  const url = new URL(request.url);
+  const task = url.searchParams.get("task") === "discover" ? "discover" : "apply";
+  const work = async () => {
+    try {
+      const result = await (task === "discover" ? runDiscover() : runApply());
+      console.log(`cron ${task}:`, JSON.stringify(result));
+      return result;
+    } catch (e) {
+      console.error(`cron ${task} failed:`, e instanceof Error ? e.message : e);
+      throw e;
+    }
+  };
+  if (url.searchParams.get("wait") === "1") return Response.json(await work());
+  after(() => work().catch(() => undefined));
+  return Response.json({ started: task }, { status: 202 });
 }
 
 export const GET = run;

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { getProfile, hasAiConsent } from "@/lib/profiles-store";
-import { unverifiedNumbers, type TailoredDocument } from "@/lib/tailor";
+import { isCurrentDocument, unverifiedNumbers, type TailoredDocument } from "@/lib/tailor";
 import { AiConsentCard } from "@/components/AiConsent";
 import { TailorView } from "@/components/TailorView";
 
@@ -50,7 +50,7 @@ export default async function TailorPage({
       "select content from tailored_documents where id = $1 and user_id = $2",
       [selectedId, user.id],
     );
-    doc = row?.content ?? null;
+    doc = isCurrentDocument(row?.content) ? row.content : null;
   }
 
   return (
@@ -60,8 +60,8 @@ export default async function TailorPage({
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Tailor your resume</h1>
         <p className="mt-1 text-slate-600">
           For <span className="font-medium text-slate-900">{job.title}</span> at{" "}
-          <span className="font-medium text-slate-900">{job.company}</span>. LeoPad rewrites your own resume to emphasize what
-          this posting asks for, without adding anything you haven&apos;t done.
+          <span className="font-medium text-slate-900">{job.company}</span>. LeoPad keeps your resume&apos;s wording and layout
+          and moves the lines this posting cares about to the top of each section.
         </p>
       </div>
       {!consented && <AiConsentCard purpose="Tailoring uses AI" />}

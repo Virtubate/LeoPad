@@ -1,11 +1,11 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
-import { callOpenRouter, openRouterConfig } from "./openrouter";
+import { callOpenRouter, openRouterConfig, OutOfCreditsError } from "./openrouter";
 import { contactLine, redactContact } from "./privacy";
 import { getProfile, hasAiConsent } from "./profiles-store";
 import { LIMITS, release, reserve } from "./quota";
-import { buildMessages, parseTailoredDocument, sampleTailoring, type TailoredDocument } from "./tailor";
+import { buildMessages, keepVerbatim, parseTailoredDocument, resumeHeader, sampleTailoring, type TailoredDocument } from "./tailor";
 
 export type TailorResult =
   | { ok: true; id: string; doc: TailoredDocument; model: string }
@@ -34,27 +34,34 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
     if (!(await hasAiConsent(userId))) return fail(403, "Turn on AI reviews first.");
     if (!(await reserve(userId, "tailor"))) return fail(429, `You've tailored ${LIMITS.tailor} resumes today. Try again tomorrow.`);
     model = ai.model;
+    let failure = "The AI service didn't give a usable reply. Try again in a minute.";
     try {
       doc = parseTailoredDocument(
         await callOpenRouter(ai.apiKey, model, buildMessages({ ...input, resumeText: redactContact(resumeText) }), {
-          timeoutMs: 100_000,
+          timeoutMs: 110_000,
+          maxTokens: 12_000,
         }),
       );
-    } catch {
+    } catch (e) {
+      if (e instanceof OutOfCreditsError) failure = e.message;
+      console.error("tailoring failed:", e instanceof Error ? e.message : e);
       doc = null;
     }
-    if (!doc) {
+    const checked = doc && keepVerbatim(doc, resumeText);
+    if (!checked) {
       await release(userId, "tailor", 1);
-      return fail(502, "The AI service didn't give a usable reply. Try again in a minute.");
+      return fail(502, doc ? "The AI changed the wording of your resume, so LeoPad didn't use it. Try again." : failure);
     }
-    doc.contact = contactLine(resumeText);
+    doc = checked.doc;
+    if (checked.removed > 0) doc.changes.push(`Left out ${checked.removed} line${checked.removed === 1 ? "" : "s"} the AI reworded instead of copying.`);
   } else if (process.env.NODE_ENV !== "production") {
     model = "sample";
     doc = sampleTailoring(input, [...(profile?.coreSkills ?? []), ...(profile?.secondarySkills ?? [])]);
-    doc.contact = contactLine(resumeText);
   } else {
     return fail(503, "Resume tailoring isn't set up yet.");
   }
+  doc.header = resumeHeader(resumeText, input.fullName);
+  if (!doc.header.contact) doc.header.contact = contactLine(resumeText);
 
   const id = randomUUID();
   await sql(

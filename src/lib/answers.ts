@@ -1,4 +1,4 @@
-import { DECLINE, questionKey, type ApplicationProfile, type YesNo } from "./application-profile";
+import { DECLINE, generalizeLabel, questionKey, type ApplicationProfile, type YesNo } from "./application-profile";
 
 export interface FormQuestion {
   label: string;
@@ -35,7 +35,7 @@ const RULES: Rule[] = [
   [/relocat/i, (p) => yn(p.preferences.relocate)],
   [/salary|compensation|pay expectation/i, (p) => p.preferences.salaryExpectation],
   [/notice period/i, (p) => p.preferences.noticePeriod],
-  [/start date|available to start|earliest.*start|when can you start/i, (p) => p.preferences.earliestStart],
+  [/start date(?! (month|year))|available to start|earliest.*start|when can you start/i, (p) => p.preferences.earliestStart],
   [/current (employer|company)/i, (p) => p.background.currentEmployer],
   [/current (job )?title|current (role|position)/i, (p) => p.background.currentTitle],
   [/years of (relevant |professional )?experience/i, (p) => p.background.yearsExperience],
@@ -59,6 +59,115 @@ const RULES: Rule[] = [
 
 const DECLINE_WORDS = /decline|don.?t wish|prefer not|not to (say|answer|disclose)|choose not/i;
 
+/** Wording that makes a plain Yes/No question a terms, policy or notice acknowledgment. */
+const AGREEMENT_LABEL =
+  /agreement|\bagree\b|\bterms\b|privacy|arbitrat|\bpolicy\b|acknowledg|\bconsent\b|\bi understand\b|\bi have read\b|please read|\bi (hereby )?certify\b|\battest\b/i;
+/** A choice whose own text accepts something, such as "I agree to the terms" or "Confirmed". */
+const ACCEPTING_OPTION =
+  /^(i (hereby )?(agree|accept|acknowledge|understand|confirm|consent|certify|attest|have read|will read)|confirmed?\b|agreed?\b|accept(ed)?\b|acknowledged\b|understood\b)/i;
+const NEGATIVE = /\b(not|don.?t|disagree|decline|refuse|won.?t)\b|^no\b/i;
+
+/** The option that accepts a required agreement or acknowledgment, or null when the question isn't one. */
+export function acceptOption(label: string, options: string[]): string | null {
+  if (!options.length || /notice period/i.test(label)) return null;
+  const accepting = options.filter((o) => ACCEPTING_OPTION.test(o.trim()) && !NEGATIVE.test(o));
+  if (accepting.length === 1 && (options.length === 1 || AGREEMENT_LABEL.test(label))) return accepting[0];
+  if (!AGREEMENT_LABEL.test(label)) return null;
+  const yes = options.filter((o) => /^yes\b/i.test(o.trim()) && !NEGATIVE.test(o));
+  return yes.length === 1 ? yes[0] : null;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "July 2025", "Jul 2025", "07/2025" or "2025-07" as a month name and year, or null. */
+export function parseMonthYear(text: string): { month: string; year: string } | null {
+  const s = text.trim();
+  const named = s.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+((?:19|20)\d{2})\b/i);
+  if (named) {
+    const month = MONTHS.find((m) => m.toLowerCase().startsWith(named[1].toLowerCase()));
+    return month ? { month, year: named[2] } : null;
+  }
+  const monthFirst = s.match(/^(\d{1,2})[/-]((?:19|20)\d{2})$/);
+  const yearFirst = s.match(/^((?:19|20)\d{2})-(\d{1,2})$/);
+  const [m, year] = monthFirst ? [monthFirst[1], monthFirst[2]] : yearFirst ? [yearFirst[2], yearFirst[1]] : [null, null];
+  const month = m ? MONTHS[Number(m) - 1] : undefined;
+  return month && year ? { month, year } : null;
+}
+
+/** When the current job began, from the first "<Month Year> to/– Present" range in the resume. */
+export function currentRoleStart(resumeText: string): { month: string; year: string } | null {
+  const range = resumeText.match(
+    /\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?,?\s+(?:19|20)\d{2})\s*(?:to|-|–|—)\s*(?:present|current|now)\b/i,
+  );
+  return range ? parseMonthYear(range[1]) : null;
+}
+
+/** The form's degree choice for a degree as the user wrote it ("MBA", "MS", "B.Tech"). */
+export function degreeOption(degree: string, options: string[]): string | null {
+  const d = degree.trim().toLowerCase().replace(/\./g, "");
+  const find = (re: RegExp) => options.find((o) => re.test(o)) ?? null;
+  if (/\bmba\b|business administration/.test(d)) return find(/business administration|m\.?b\.?a/i) ?? find(/^master/i);
+  if (/^(ms|ma|msc|meng|mtech|mca|mfa|master)/.test(d)) return find(/^master'?s/i) ?? find(/^master/i);
+  if (/^(bs|ba|bsc|btech|be|beng|bca|bachelor)/.test(d)) return find(/^bachelor/i);
+  if (/^(phd|doctor)/.test(d)) return find(/ph\.?d|doctor of philosophy/i);
+  if (/^associate/.test(d)) return find(/^associate/i);
+  return chooseOption(degree, options);
+}
+
+const significantWords = (s: string) =>
+  s.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2 && !["and", "the", "of", "for"].includes(w)).map((w) => w.replace(/s$/, ""));
+
+/**
+ * The discipline choice for a field of study: exact, then one containing every word of it, then
+ * "Business Administration" for an MBA, then "Other". One shared word isn't enough
+ * ("Management Sciences" is not "Computer Science").
+ */
+export function disciplineOption(field: string, options: string[], degree = ""): string | null {
+  const f = field.trim().toLowerCase();
+  if (!f) return null;
+  const exact = options.find((o) => o.toLowerCase() === f) ?? options.find((o) => o.toLowerCase().startsWith(f) || f.startsWith(o.toLowerCase()));
+  if (exact) return exact;
+  const words = significantWords(f);
+  const covering = options.filter((o) => words.length > 0 && words.every((w) => o.toLowerCase().includes(w)));
+  if (covering.length) return covering.sort((a, b) => a.length - b.length)[0];
+  if (/\bm\.?b\.?a\b|business administration/i.test(degree)) {
+    const business = options.find((o) => /^business administration$/i.test(o)) ?? options.find((o) => /^business$/i.test(o));
+    if (business) return business;
+  }
+  return options.find((o) => /^other$/i.test(o.trim())) ?? null;
+}
+
+/** The school choice closest to the name the user wrote ("UC Riverside" is "University of California - Riverside"). */
+export function schoolOption(school: string, options: string[]): string | null {
+  const expanded = school.replace(/^uc\s+/i, "University of California ").replace(/^cal state\s+/i, "California State University ");
+  const exact = options.find((o) => o.toLowerCase() === school.toLowerCase() || o.toLowerCase() === expanded.toLowerCase());
+  if (exact) return exact;
+  const words = significantWords(expanded);
+  const covering = options.filter((o) => words.length > 0 && words.every((w) => significantWords(o).includes(w)));
+  return covering.length === 1 ? covering[0] : (covering.sort((a, b) => a.length - b.length)[0] ?? null);
+}
+
+/** What to type into a school search that only matches from the start of a name. */
+export function schoolQueries(school: string): string[] {
+  const uc = school.match(/^uc\s+(.+)$/i);
+  const csu = school.match(/^cal state\s+(.+)$/i);
+  return [school, ...(uc ? ["University of California"] : []), ...(csu ? ["California State University"] : []), school.split(/\s+/)[0]]
+    .filter((q, i, all) => q.length > 1 && all.indexOf(q) === i);
+}
+
+function wantsOffice(p: ApplicationProfile): YesNo {
+  const modes = p.preferences.workModes;
+  if (!modes.length) return "";
+  return modes.includes("On-site") || modes.includes("Hybrid") ? "yes" : "no";
+}
+
+function formerlyAt(p: ApplicationProfile, company: string | undefined): YesNo {
+  if (!company) return "";
+  const name = company.trim().toLowerCase();
+  const former = p.background.formerEmployers.toLowerCase().split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+  return former.some((f) => f === name || f.startsWith(`${name} `) || name.startsWith(`${f} `)) ? "yes" : "no";
+}
+
 /** Picks the option that says the same thing as the profile's answer, or null when none does. */
 export function chooseOption(answer: string, options: string[]): string | null {
   const a = answer.trim().toLowerCase();
@@ -79,16 +188,33 @@ export function resolveAnswer(
   question: FormQuestion,
   profile: ApplicationProfile,
   savedAnswers: Map<string, string> = new Map(),
+  company?: string,
 ): string | null {
   const label = question.label.replace(/\s+/g, " ").trim();
   let answer: string | null = null;
-  for (const [pattern, read] of RULES) {
-    if (pattern.test(label)) {
-      answer = read(profile) || null;
-      break;
+  const general = generalizeLabel(label, company);
+  if (general !== label && /(previously|ever|formerly|before).{0,40}(employed|worked)|(employed|worked).{0,40}(previously|before|in the past)/i.test(label)) {
+    answer = formerlyAt(profile, company);
+  } else if (/in[- ]person|in (the |our |one of our )?office|on-?site|hybrid/i.test(label) && question.options.length) {
+    answer = wantsOffice(profile) || null;
+  } else {
+    for (const [pattern, read] of RULES) {
+      if (pattern.test(label)) {
+        answer = read(profile) || null;
+        break;
+      }
     }
   }
-  answer ??= savedAnswers.get(questionKey(label)) ?? null;
-  if (answer === null) return null;
-  return question.options.length > 0 ? chooseOption(answer, question.options) : answer;
+  if (answer === null) {
+    const accepted = acceptOption(label, question.options);
+    if (accepted) return accepted;
+  }
+  const saved = savedAnswers.get(questionKey(general)) ?? savedAnswers.get(questionKey(label)) ?? null;
+  // A profile answer that fits none of the form's choices gives way to the user's answer for this exact question.
+  for (const candidate of [answer, saved]) {
+    if (candidate === null) continue;
+    const fitted = question.options.length > 0 ? chooseOption(candidate, question.options) : candidate;
+    if (fitted !== null) return fitted;
+  }
+  return null;
 }
