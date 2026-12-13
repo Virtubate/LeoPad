@@ -210,9 +210,18 @@ export async function applyToJob(
 
 /** The best job auto-apply should try next for a user, or null. */
 export async function nextJob(userId: string, minVerdict: string): Promise<string | null> {
+  return (await upNext(userId, minVerdict, 1))[0]?.jobKey ?? null;
+}
+
+/** The jobs auto-apply will try next, best fit first. */
+export async function upNext(
+  userId: string,
+  minVerdict: string,
+  limit: number,
+): Promise<{ jobKey: string; title: string; company: string; verdict: string }[]> {
   const verdicts = minVerdict === "strong" ? ["strong"] : ["strong", "good"];
-  const [row] = await sql<{ job_key: string }>(
-    `select f.job_key from job_fits f
+  const rows = await sql<{ job_key: string; title: string; company: string; verdict: string }>(
+    `select f.job_key, j.title, j.company, f.verdict from job_fits f
      join jobs j on j.key = f.job_key and j.active and j.source = 'greenhouse'
      left join applications a on a.user_id = f.user_id and a.job_key = f.job_key
      where f.user_id = $1 and f.verdict = any($2::text[])
@@ -223,10 +232,10 @@ export async function nextJob(userId: string, minVerdict: string): Promise<strin
                          or (t.status = 'needs_answers' and t.created_at > greatest(
                                coalesce((select max(q.answered_at) from application_questions q where q.user_id = f.user_id), 'epoch'),
                                coalesce((select p.updated_at from application_profiles p where p.user_id = f.user_id), 'epoch')))))
-     order by f.score desc limit 1`,
-    [userId, verdicts],
+     order by f.score desc limit $3`,
+    [userId, verdicts, limit],
   );
-  return row?.job_key ?? null;
+  return rows.map((r) => ({ jobKey: r.job_key, title: r.title, company: r.company, verdict: r.verdict }));
 }
 
 /** One scheduled step: the user who waited longest gets one application. */

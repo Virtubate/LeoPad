@@ -17,8 +17,8 @@ company boards ──> refresh ──> jobs table (shared) ──> rank per user
 
 | Path | Purpose |
 |---|---|
-| `src/app/` | Pages (`/`, `/profile`, `/application-profile`, `/dashboard`, `/applications`, `/tailor/[key]`) and API routes under `src/app/api/`. |
-| `src/components/` | Client components: sign-in form, profile form, match list, applications table, tailored resume view. |
+| `src/app/` | Pages (`/`, `/profile`, `/application-profile`, `/dashboard` (Jobs), `/for-you` (agent activity), `/applications`, `/tailor/[key]`) and API routes under `src/app/api/`. Signed-in pages share a top bar (Jobs / For you tabs, mail, settings) and the agent panel on the right (`AgentPanel`, data from `agent-status.ts`: auto-apply state, today's count, recent applications, up next, open questions). |
+| `src/components/` | Client components: sign-in form, profile form, job cards (`MatchList`: verdict-colored cards, details drawer, Apply now for Greenhouse jobs, Auto-apply top 3 via `/api/apply/top`), applications table, tailored resume view. |
 | `src/lib/sources.ts` | One parser per applicant tracking system (Greenhouse, Lever, Ashby), all producing `Job`. |
 | `src/lib/data/boards.ts` | The company career boards LeoPad watches. |
 | `src/lib/match.ts` | Pure matching logic: filters (title, US location), scoring (title, skills, seniority, freshness) and merging one role posted in several cities. |

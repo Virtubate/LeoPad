@@ -124,7 +124,7 @@ export function AutoApplySettings({ initial, ready }: { initial: Settings; ready
   }
 
   return (
-    <section className="card space-y-3 p-6">
+    <section id="auto-apply" className="card scroll-mt-6 space-y-3 p-6">
       <h2 className="font-semibold">Auto-apply</h2>
       <p className="text-sm text-slate-600">
         LeoPad applies on its own to jobs whose fit review is good or strong, fills the form from these answers, and
