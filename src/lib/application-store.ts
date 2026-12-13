@@ -36,13 +36,15 @@ export interface SavedQuestion {
   label: string;
   options: string[];
   answer: string | null;
-  /** The employer whose form first asked it. */
+  /** The job and employer whose form first asked it. */
+  jobKey: string | null;
   company: string | null;
+  title: string | null;
 }
 
 export async function listQuestions(userId: string): Promise<SavedQuestion[]> {
   return sql<SavedQuestion>(
-    `select q.id, q.label, q.options, q.answer, j.company from application_questions q
+    `select q.id, q.label, q.options, q.answer, q.first_job_key as "jobKey", j.company, j.title from application_questions q
      left join jobs j on j.key = q.first_job_key
      where q.user_id = $1 order by q.answer is not null, q.created_at desc limit 200`,
     [userId],

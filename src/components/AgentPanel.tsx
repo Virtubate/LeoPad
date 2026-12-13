@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import type { AgentStatus } from "@/lib/agent-status";
 import { postJson } from "@/lib/client";
 import { CompanyAvatar } from "./CompanyAvatar";
+import { CompanyQuestionCard, CountBadge } from "./QuestionCards";
 import { ArrowRight, ArrowUp, Check, X } from "lucide-react";
 
 function Heading({ children, href }: { children: ReactNode; href?: string }) {
@@ -106,14 +107,7 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
           {note && <p className={`mt-2 text-xs ${note.ok ? "text-slate-600" : "text-rose-600"}`}>{note.text}</p>}
         </div>
 
-        {status.questions.length > 0 && (
-          <section>
-            <Heading href="/settings?s=answers">Needs you · {status.questionsWaiting}</Heading>
-            <div className="space-y-2.5">
-              {status.questions.map((q) => <QuestionItem key={q.id} q={q} />)}
-            </div>
-          </section>
-        )}
+        {status.waiting.length > 0 && <Waiting waiting={status.waiting} total={status.questionsWaiting} />}
 
         <section>
           <Heading>Up next</Heading>
@@ -160,39 +154,39 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
   );
 }
 
-function QuestionItem({ q }: { q: AgentStatus["questions"][number] }) {
-  const router = useRouter();
-  const [value, setValue] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const label = q.label.replaceAll("[Company]", q.company ?? "the company");
-
-  async function save() {
-    if (!value.trim()) return;
-    setSaving(true);
-    const result = await postJson("/api/application-questions", { id: q.id, answer: value.trim() });
-    setSaving(false);
-    if (result.ok) router.refresh();
-    else setErr(result.error);
-  }
-
+function Waiting({ waiting, total }: { waiting: AgentStatus["waiting"]; total: number }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const job = waiting.find((w) => (w.jobKey ?? "other") === open);
   return (
-    <div className="rounded-xl border border-amber-200 bg-white p-3">
-      <p className="text-xs text-slate-500">{q.company ?? "A form"} asks</p>
-      <p className="mt-0.5 text-sm text-slate-900">{label}</p>
-      <div className="mt-2 flex gap-1.5">
-        {q.options.length ? (
-          <select className="input min-w-0 flex-1 py-1.5 text-xs" value={value} onChange={(e) => setValue(e.target.value)}>
-            <option value="">Choose…</option>
-            {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        ) : (
-          <input className="input min-w-0 flex-1 py-1.5 text-xs" value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} placeholder="Your answer" />
-        )}
-        <button type="button" className="btn-primary px-3 py-1.5 text-xs" disabled={saving || !value.trim()} onClick={save}>Save</button>
+    <section>
+      <Heading href="/settings?s=answers">Awaiting your response · {total}</Heading>
+      <div className="flex flex-wrap gap-3 pt-1.5">
+        {waiting.map((w) => {
+          const id = w.jobKey ?? "other";
+          return (
+            <button
+              key={id}
+              type="button"
+              title={`${w.company}: ${w.questions.length} ${w.questions.length === 1 ? "question" : "questions"}`}
+              aria-label={`${w.company}, ${w.questions.length} questions`}
+              aria-expanded={open === id}
+              onClick={() => setOpen(open === id ? null : id)}
+              className={`relative rounded-lg transition ${open === id ? "ring-2 ring-slate-950 ring-offset-2 ring-offset-slate-50" : "hover:opacity-80"}`}
+            >
+              <CompanyAvatar name={w.company} size="h-10 w-10" />
+              <CountBadge n={w.questions.length} />
+            </button>
+          );
+        })}
       </div>
-      {err && <p className="mt-1 text-xs text-rose-600">{err}</p>}
-    </div>
+      {job ? (
+        <div className="mt-3">
+          <CompanyQuestionCard key={open} job={job} compact />
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-slate-500">Tap a company to answer. LeoPad continues that application once you save.</p>
+      )}
+    </section>
   );
 }
 

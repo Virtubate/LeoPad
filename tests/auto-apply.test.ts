@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { EMPTY_APPLICATION_PROFILE } from "@/lib/application-profile";
 import { conflictReason, workModeOf } from "@/lib/autoapply/rules";
 import { greenhouseIds } from "@/lib/autoapply/greenhouse";
+import { ashbyIds } from "@/lib/autoapply/ashby";
+import { cardQuestions } from "@/lib/autoapply/lever";
+import { queueDay } from "@/lib/apply-top";
+import { formSource } from "@/lib/form-sources";
 import { classifyEmail, extractCode, matchApplication } from "@/lib/email-classify";
 import { extractPdfText } from "@/lib/resume";
 import { renderResumePdf } from "@/lib/resume-pdf";
@@ -79,5 +83,44 @@ describe("auto-apply helpers", () => {
     });
     expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
     expect(await extractPdfText(pdf)).toContain("Did things");
+  });
+});
+
+describe("form sources", () => {
+  it("knows which job boards LeoPad can fill", () => {
+    expect(formSource("greenhouse:stripe:123")).toBe("greenhouse");
+    expect(formSource("ashby:lambda:c0116ab6")).toBe("ashby");
+    expect(formSource("lever:veeva:593dd7a0")).toBe("lever");
+    expect(formSource("workday:acme:1")).toBeNull();
+    expect(formSource("ashby:lambda")).toBeNull();
+    expect(ashbyIds("ashby:lambda:c0116ab6")).toEqual({ board: "lambda", id: "c0116ab6" });
+    expect(ashbyIds("lever:veeva:1")).toBeNull();
+  });
+
+  it("names Lever card questions the way the form does", () => {
+    const questions = cardQuestions([
+      {
+        id: "card-1",
+        fields: [
+          { type: "multiple-choice", text: "Do you require  sponsorship?", required: true, options: [{ text: "Yes" }, { text: "No" }] },
+          { type: "textarea", text: "Anything else?", required: false },
+        ],
+      },
+    ]);
+    expect(questions).toEqual([
+      { name: "cards[card-1][field0]", type: "multiple-choice", label: "Do you require sponsorship?", required: true, options: ["Yes", "No"] },
+      { name: "cards[card-1][field1]", type: "textarea", label: "Anything else?", required: false, options: [] },
+    ]);
+  });
+});
+
+describe("queueDay", () => {
+  it("spreads the queue over days by the daily limit", () => {
+    expect(queueDay(0, 10, 3)).toBe(0);
+    expect(queueDay(2, 10, 3)).toBe(0);
+    expect(queueDay(3, 10, 3)).toBe(1);
+    expect(queueDay(12, 10, 3)).toBe(1);
+    expect(queueDay(13, 10, 3)).toBe(2);
+    expect(queueDay(0, 10, 0)).toBe(1);
   });
 });

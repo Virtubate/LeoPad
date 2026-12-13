@@ -198,6 +198,8 @@ export async function applyAshby(page: Page, jobKey: string, ctx: FillContext): 
   ]).catch(() => "timeout");
   if (outcome === "confirmed") return done("submitted", "Ashby confirmed the application.");
   if (outcome === "rejected") return done("failed", "Ashby didn't accept the submission from the automated browser. Apply to this one yourself.");
+  const challenged = await page.locator('iframe[src*="recaptcha"][src*="bframe"]').isVisible().catch(() => false);
+  if (challenged) return done("failed", "Ashby showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.");
   const invalid = await page.locator('[aria-invalid="true"], [class*="_error_"]').count();
   return done("failed", invalid ? `The form rejected ${invalid} fields after submitting.` : "Ashby didn't confirm the application.");
 }

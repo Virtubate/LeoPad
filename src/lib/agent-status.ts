@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "./db";
 import { upNext } from "./autoapply/run";
 import { getApplySettings } from "./autoapply/store";
+import { groupByJob, type OpenQuestion, type WaitingJob } from "./question-groups";
 
 export interface AgentStatus {
   enabled: boolean;
@@ -12,7 +13,8 @@ export interface AgentStatus {
   recent: { company: string; title: string }[];
   upNext: { jobKey: string; title: string; company: string; verdict: string }[];
   questionsWaiting: number;
-  questions: { id: string; label: string; options: string[]; company: string | null }[];
+  /** Applications on hold until the user answers, one per job. */
+  waiting: WaitingJob[];
 }
 
 /** What the agent panel shows and controls: auto-apply state, today's count, recent and upcoming applications, open questions. */
@@ -32,10 +34,10 @@ export async function agentStatus(userId: string): Promise<AgentStatus> {
     ),
     upNext(userId, settings.minVerdict, 5),
     sql<{ n: number }>("select count(*)::int as n from application_questions where user_id = $1 and answer is null", [userId]),
-    sql<{ id: string; label: string; options: string[]; company: string | null }>(
-      `select q.id, q.label, q.options, j.company from application_questions q
+    sql<OpenQuestion>(
+      `select q.id, q.label, q.options, q.first_job_key as "jobKey", j.company, j.title from application_questions q
        left join jobs j on j.key = q.first_job_key
-       where q.user_id = $1 and q.answer is null order by q.created_at limit 3`,
+       where q.user_id = $1 and q.answer is null order by q.created_at limit 60`,
       [userId],
     ),
   ]);
@@ -48,6 +50,6 @@ export async function agentStatus(userId: string): Promise<AgentStatus> {
     recent,
     upNext: next,
     questionsWaiting: questions?.n ?? 0,
-    questions: open,
+    waiting: groupByJob(open),
   };
 }

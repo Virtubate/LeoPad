@@ -7,6 +7,7 @@ import { postJson } from "@/lib/client";
 
 const TABS = [
   { href: "/dashboard", label: "Jobs" },
+  { href: "/backlog", label: "Backlog" },
   { href: "/applications", label: "Applications" },
   { href: "/inbox", label: "Inbox" },
   { href: "/activity", label: "Activity" },

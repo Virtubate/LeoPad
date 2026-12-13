@@ -220,10 +220,10 @@ export async function upNext(
   userId: string,
   minVerdict: string,
   limit: number,
-): Promise<{ jobKey: string; title: string; company: string; verdict: string }[]> {
+): Promise<{ jobKey: string; title: string; company: string; verdict: string; score: number; pinned: boolean }[]> {
   const verdicts = minVerdict === "strong" ? ["strong"] : ["strong", "good"];
-  const rows = await sql<{ job_key: string; title: string; company: string; verdict: string }>(
-    `select f.job_key, j.title, j.company, f.verdict from job_fits f
+  const rows = await sql<{ job_key: string; title: string; company: string; verdict: string; score: number; pinned: boolean }>(
+    `select f.job_key, j.title, j.company, f.verdict, f.score, f.pinned_at is not null as pinned from job_fits f
      join jobs j on j.key = f.job_key and j.active and j.source = any($4::text[])
      left join applications a on a.user_id = f.user_id and a.job_key = f.job_key
      left join apply_settings s on s.user_id = f.user_id
@@ -236,10 +236,10 @@ export async function upNext(
                          or (t.status = 'needs_answers' and t.created_at > greatest(
                                coalesce((select max(q.answered_at) from application_questions q where q.user_id = f.user_id), 'epoch'),
                                coalesce((select p.updated_at from application_profiles p where p.user_id = f.user_id), 'epoch')))))
-     order by f.score desc limit $3`,
+     order by f.pinned_at desc nulls last, f.score desc limit $3`,
     [userId, verdicts, limit, [...FORM_SOURCES]],
   );
-  return rows.map((r) => ({ jobKey: r.job_key, title: r.title, company: r.company, verdict: r.verdict }));
+  return rows.map((r) => ({ jobKey: r.job_key, title: r.title, company: r.company, verdict: r.verdict, score: r.score, pinned: r.pinned }));
 }
 
 /** One scheduled step: the user who waited longest gets one application. */

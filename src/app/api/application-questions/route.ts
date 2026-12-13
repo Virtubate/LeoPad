@@ -1,5 +1,8 @@
+import { resumeAfterAnswers } from "@/lib/apply-now";
 import { answerBankQuestion, answerQuestion } from "@/lib/application-store";
 import { error, guard, readJson } from "@/lib/http";
+
+export const maxDuration = 300;
 
 type Item = { id: string; answer: string | null } | { key: string; answer: string };
 
@@ -12,7 +15,10 @@ function parseItem(raw: unknown): Item | null {
   return null;
 }
 
-/** Saves one answer (`{id|key, answer}`) or a card's worth (`{answers: [...]}`). */
+/**
+ * Saves one answer (`{id|key, answer}`) or a card's worth (`{answers: [...]}`). With `resumeJobKey`, the
+ * held application for that job continues once all its questions are answered.
+ */
 export async function POST(request: Request) {
   const auth = await guard(request);
   if ("response" in auth) return auth.response;
@@ -26,5 +32,6 @@ export async function POST(request: Request) {
       : await answerQuestion(auth.user.id, item.id, item.answer);
     if (!ok) return error(404, "Question not found.");
   }
-  return Response.json({ ok: true });
+  const jobKey = typeof body?.resumeJobKey === "string" && body.resumeJobKey.length <= 300 ? body.resumeJobKey : null;
+  return Response.json({ ok: true, note: jobKey ? await resumeAfterAnswers(auth.user.id, jobKey) : "Saved" });
 }
