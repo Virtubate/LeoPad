@@ -58,10 +58,15 @@ export function AddressInput({
         onBlur={() => setTimeout(() => setOptions([]), 150)}
         onKeyDown={(e) => {
           if (!options.length) return;
-          if (e.key === "ArrowDown") (e.preventDefault(), setActive((a) => Math.min(a + 1, options.length - 1)));
-          else if (e.key === "ArrowUp") (e.preventDefault(), setActive((a) => Math.max(a - 1, 0)));
-          else if (e.key === "Enter") (e.preventDefault(), e.stopPropagation(), pick(options[active]));
-          else if (e.key === "Escape") setOptions([]);
+          if (e.key === "Escape") return setOptions([]);
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+          e.preventDefault();
+          if (e.key === "ArrowDown") setActive((a) => Math.min(a + 1, options.length - 1));
+          else if (e.key === "ArrowUp") setActive((a) => Math.max(a - 1, 0));
+          else {
+            e.stopPropagation();
+            pick(options[active]);
+          }
         }}
       />
       {options.length > 0 && (

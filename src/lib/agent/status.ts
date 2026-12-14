@@ -1,7 +1,7 @@
 import "server-only";
 import { sql } from "@/lib/core/db";
 import { upNext } from "@/lib/apply/queue";
-import { getApplySettings } from "@/lib/apply/store";
+import { getApplySettings } from "@/lib/apply/settings";
 import { groupByJob, type OpenQuestion, type WaitingJob } from "@/lib/answers/question-groups";
 
 export interface AgentStatus {

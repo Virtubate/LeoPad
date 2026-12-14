@@ -111,7 +111,7 @@ async function pickOption(page: Page, input: Locator, typed: string, prefer: (op
 async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
   const ids = ashbyIds(jobKey)!;
   const report = fillReport(page, ".ashby-application-form-container, form");
-  const { answers, unanswered } = report;
+  const { answers, unanswered, stuck } = report;
   const done = report.done.bind(report);
 
   const fields = await ashbyFields(jobKey);
@@ -172,10 +172,11 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
       filled = null;
     }
     if (filled) answers.push({ label, value: filled });
-    else if (field.required) unanswered.push({ label, options: field.options });
+    else if (field.required) stuck.push(label);
   }
 
-  if (unanswered.length) return report.held();
+  const incomplete = await report.incomplete();
+  if (incomplete) return incomplete;
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
   await report.captureForm();

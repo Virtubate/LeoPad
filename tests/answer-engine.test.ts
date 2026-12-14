@@ -36,6 +36,16 @@ describe("answers without AI", () => {
     expect(resolveAnswer({ label: "May we text you at the phone number you gave?", options: ["Yes", "No"] }, profile)).toBeNull();
   });
 
+  it("reads the same question in the other ways forms word it", () => {
+    const here = { ...profile, contact: { ...profile.contact, city: "San Diego", state: "CA" }, background: { ...profile.background, currentEmployer: "Analytical Engines", formerEmployers: "Initech" }, preferences: { ...profile.preferences, workModes: ["Hybrid"] } };
+    const yesNo = ["Yes", "No"];
+    expect(resolveAnswer({ label: "Where are you currently located? (city, state)", options: [] }, here)).toBe("San Diego, CA");
+    expect(resolveAnswer({ label: "Please provide the name of your current (or most recent) company", options: [] }, here)).toBe("Analytical Engines");
+    expect(resolveAnswer({ label: "Are you a former Acme employee?", options: yesNo }, here, new Map(), "Acme")).toBe("No");
+    expect(resolveAnswer({ label: "Are you a former Initech employee?", options: yesNo }, here, new Map(), "Initech")).toBe("Yes");
+    expect(resolveAnswer({ label: "Are you open to working 3 days from one of our office hubs in NYC, NJ, CA, WA?", options: yesNo }, here)).toBe("Yes");
+  });
+
   it("keeps the right to work apart from needing sponsorship", () => {
     const visa = { ...profile, workAuth: { ...profile.workAuth, sponsorshipNow: "no" as const, sponsorshipFuture: "yes" as const } };
     const yesNo = ["Yes", "No"];

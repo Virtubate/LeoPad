@@ -1,5 +1,5 @@
 import { currentUser } from "@/lib/core/auth";
-import { attemptProof, type ProofKind } from "@/lib/apply/store";
+import { attemptProof, type ProofKind } from "@/lib/apply/attempts";
 import { error } from "@/lib/core/http";
 
 const TYPES: Record<ProofKind, { type: string; file: string }> = {

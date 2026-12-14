@@ -1,5 +1,5 @@
 import { missingAnswers, sanitizeApplicationProfile } from "@/lib/profile/application-profile";
-import { saveApplicationProfile } from "@/lib/answers/store";
+import { saveApplicationProfile } from "@/lib/profile/application-store";
 import { encryptionProblem } from "@/lib/core/crypto";
 import { error, guard, readJson } from "@/lib/core/http";
 import { isProfileReady, sanitizeProfile } from "@/lib/profile/profile";

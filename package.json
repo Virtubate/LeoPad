@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:forms": "node scripts/test-forms.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

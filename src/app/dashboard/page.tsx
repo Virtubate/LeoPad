@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireUser } from "@/lib/core/auth";
-import { getApplySettings } from "@/lib/apply/store";
+import { getApplySettings } from "@/lib/apply/settings";
 import { browserAvailable } from "@/lib/apply/browser";
 import { sql } from "@/lib/core/db";
 import { BACKLOG_DAYS, fitStatus, reviewSummary } from "@/lib/matching/fits";

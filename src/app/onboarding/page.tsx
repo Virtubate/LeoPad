@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/core/auth";
-import { getApplicationProfile } from "@/lib/answers/store";
-import { getApplySettings } from "@/lib/apply/store";
+import { getApplicationProfile } from "@/lib/profile/application-store";
+import { getApplySettings } from "@/lib/apply/settings";
 import { browserAvailable } from "@/lib/apply/browser";
 import { encryptionProblem } from "@/lib/core/crypto";
 import { EMPTY_PROFILE } from "@/lib/profile/profile";

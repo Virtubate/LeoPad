@@ -19,8 +19,11 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 ## LeoPad notes
 
 - Read `docs/architecture.md` before changing data flow or the schema.
-- All database access goes through `src/lib/db.ts`; always pass values as `$n` parameters.
+- All database access goes through `src/lib/core/db.ts`; always pass values as `$n` parameters.
 - Migrations in `migrations/` are additive only; never edit one that has shipped.
-- Every API route must call `guard()` (or `crossSiteRejection()` for sign-in routes) from `src/lib/http.ts`, and scope queries to the signed-in user.
+- Every API route must call `guard()` (or `crossSiteRejection()` for sign-in routes) from `src/lib/core/http.ts`, and scope queries to the signed-in user.
+- `src/lib/` is one folder per feature (see the Layout table in `docs/architecture.md`). Put new code in the folder it belongs to; import `./file` inside a folder and `@/lib/<folder>/<file>` across folders.
+- Form adapters in `src/lib/apply/forms/` only read and fill forms. Every answer comes from the answer engine (`src/lib/answers/engine.ts`); add new answer logic to `src/lib/answers/rules.ts` with a test, never to an adapter.
+- Anything written to `application_questions.answer` goes through `src/lib/answers/store.ts`, which encrypts it.
 - Don't use Next.js server actions: their Origin check fails behind the host's proxy. Use route handlers.
-- Run `npm test`, `npm run typecheck` and `npm run lint` before committing.
+- Run `npm test`, `npm run typecheck` and `npm run lint` before committing. After changing a form adapter, also run `npm run test:forms -- <jobKey>` on a live job of that kind (it fills the form without submitting).

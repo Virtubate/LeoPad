@@ -1,35 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import {
-  EMPTY_APPLICATION_PROFILE,
-  generalizeLabel,
-  missingAnswers,
-  questionKey,
-  sanitizeApplicationProfile,
-  type ApplicationProfile,
-} from "@/lib/profile/application-profile";
-import { acceptOption } from "./rules";
 import { decrypt, encrypt } from "@/lib/core/crypto";
 import { sql } from "@/lib/core/db";
+import { generalizeLabel, questionKey } from "@/lib/profile/application-profile";
 import { extractReply, matchOption, parseDigestReply } from "./question-mail";
-
-export async function getApplicationProfile(userId: string): Promise<ApplicationProfile | null> {
-  const [row] = await sql<{ data_encrypted: string }>(
-    "select data_encrypted from application_profiles where user_id = $1",
-    [userId],
-  );
-  if (!row) return null;
-  return { ...EMPTY_APPLICATION_PROFILE, ...sanitizeApplicationProfile(JSON.parse(decrypt(row.data_encrypted))) };
-}
-
-export async function saveApplicationProfile(userId: string, profile: ApplicationProfile): Promise<void> {
-  await sql(
-    `insert into application_profiles (user_id, data_encrypted, complete, updated_at) values ($1, $2, $3, now())
-     on conflict (user_id) do update
-       set data_encrypted = excluded.data_encrypted, complete = excluded.complete, updated_at = now()`,
-    [userId, encrypt(JSON.stringify(profile)), missingAnswers(profile).length === 0],
-  );
-}
+import { acceptOption } from "./rules";
 
 /** Saved answers are encrypted at rest, like the profile. */
 const sealAnswer = (answer: string | null): string | null => (answer === null ? null : encrypt(answer));

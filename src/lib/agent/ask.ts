@@ -1,7 +1,7 @@
 import "server-only";
 import type { AgentAction } from "./commands";
 import { startApplying } from "@/lib/apply/now";
-import { getApplySettings, saveApplySettings, saveSkipCompanies, setPause } from "@/lib/apply/store";
+import { getApplySettings, saveApplySettings, saveSkipCompanies, setPause } from "@/lib/apply/settings";
 import { sql } from "@/lib/core/db";
 import { isProfileReady } from "@/lib/profile/profile";
 import { getProfile, saveProfile } from "@/lib/profile/store";

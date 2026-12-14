@@ -45,7 +45,7 @@ const RULES: Rule[] = [
   [/salary|compensation|pay expectation/i, (p) => p.preferences.salaryExpectation],
   [/notice period/i, (p) => p.preferences.noticePeriod],
   [/start date(?! (month|year))|available to start|earliest.*start|when can you start/i, (p) => p.preferences.earliestStart],
-  [/current (employer|company)|most recent (employer|company)|most recently worked/i, (p) => p.background.currentEmployer],
+  [/current (\(?or most recent\)? )?(employer|company)|most recent (employer|company)|most recently worked/i, (p) => p.background.currentEmployer],
   [/current (job )?title|current (role|position)/i, (p) => p.background.currentTitle],
   [/years of (relevant |professional )?experience/i, (p) => p.background.yearsExperience],
   [/how did you (hear|find|learn)|referral source|source of application/i, (p) => p.standard.heardAbout],
@@ -63,7 +63,7 @@ const RULES: Rule[] = [
   [/zip|postal/i, (p) => p.contact.postalCode, "field"],
   [/^country$|country of residence/i, (p) => p.contact.country],
   [/address/i, (p) => [p.contact.addressLine1, p.contact.addressLine2].filter(Boolean).join(", "), "field"],
-  [/^location$|where are you (located|based)|current location/i, (p) => [p.contact.city, p.contact.state].filter(Boolean).join(", ")],
+  [/^location$|where are you (currently )?(located|based)|current location/i, (p) => [p.contact.city, p.contact.state].filter(Boolean).join(", ")],
 ];
 
 /**
@@ -278,9 +278,9 @@ function candidates(question: FormQuestion, profile: ApplicationProfile, savedAn
   let fromProfile: string | null = null;
   let field = false;
   const general = generalizeLabel(label, company);
-  if (general !== label && /(previously|ever|formerly|before).{0,40}(employed|worked)|(employed|worked).{0,40}(previously|before|in the past)/i.test(label)) {
+  if (general !== label && /(previously|ever|formerly|before).{0,40}(employed|worked)|(employed|worked).{0,40}(previously|before|in the past)|\b(former|past|previous)\b.{0,40}\b(employee|contractor|intern)/i.test(label)) {
     fromProfile = formerlyAt(profile, company);
-  } else if (/in[- ]person|in (the |our |one of our )?office|on-?site|hybrid/i.test(label) && question.options.length) {
+  } else if (/in[- ]person|in (the |our |one of our )?office|on-?site|hybrid|\bdays?\b.{0,40}\boffice|\boffice.{0,40}\bdays?\b/i.test(label) && question.options.length) {
     fromProfile = wantsOffice(profile) || null;
   } else {
     for (const [pattern, read, kind] of RULES) {

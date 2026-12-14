@@ -47,6 +47,7 @@ export interface FormAdapter {
 export function fillReport(page: Page, formSelector: string) {
   const answers: FilledAnswer[] = [];
   const unanswered: FormQuestion[] = [];
+  const stuck: string[] = [];
   let formScreenshot: Buffer | null = null;
   const shot = async () => {
     const form = page.locator(formSelector).first();
@@ -55,7 +56,10 @@ export function fillReport(page: Page, formSelector: string) {
   };
   return {
     answers,
+    /** Required questions nobody but the user can answer. */
     unanswered,
+    /** Required fields whose answer is known but the form wouldn't take it. */
+    stuck,
     /** Keeps a picture of the filled form, taken before Submit. */
     async captureForm(): Promise<void> {
       formScreenshot = await shot().catch(() => null);
@@ -63,9 +67,18 @@ export function fillReport(page: Page, formSelector: string) {
     async done(status: FillResult["status"], reason: string, captcha = false): Promise<FillResult> {
       return { status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot, ...(captcha && { captcha }) };
     },
-    /** The result when questions are left that nobody but the user can answer. */
-    held(): Promise<FillResult> {
-      return this.done("needs_answers", `${unanswered.length} ${unanswered.length === 1 ? "question" : "questions"} only you can answer.`);
+    /**
+     * The result that stops a fill before Submit, or null when every required field is in. Questions
+     * left for the user hold the job for their answers; a field the form wouldn't take is a failed
+     * attempt, never a question for the user, since the answer is already known.
+     */
+    async incomplete(): Promise<FillResult | null> {
+      if (unanswered.length) {
+        return this.done("needs_answers", `${unanswered.length} ${unanswered.length === 1 ? "question" : "questions"} only you can answer.`);
+      }
+      if (!stuck.length) return null;
+      const names = stuck.slice(0, 3).map((label) => `"${label.slice(0, 60)}"`).join(", ");
+      return this.done("failed", `The form didn't take the answer for ${names}${stuck.length > 3 ? ` and ${stuck.length - 3} more` : ""}. LeoPad will try again.`);
     },
   };
 }

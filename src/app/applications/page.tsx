@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/core/auth";
-import type { Tailoring } from "@/lib/apply/store";
+import type { Tailoring } from "@/lib/apply/attempts";
 import { sql } from "@/lib/core/db";
 import { ApplicationsTable, type ApplicationRow } from "@/components/ApplicationsTable";
 

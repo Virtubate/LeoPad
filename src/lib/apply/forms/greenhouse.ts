@@ -2,7 +2,7 @@ import type { Page } from "playwright-core";
 import { degreeOption, disciplineOption, schoolOption, schoolQueries, type FormQuestion } from "@/lib/answers/rules";
 import { decodeEntities } from "@/lib/core/text";
 import { pause, waitForOutcome, watchSolver } from "./captcha";
-import { fillReport, type FillContext, type FillResult, type FormAdapter } from "./types";
+import { fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
 
 interface ApiQuestion {
   label: string;
@@ -54,7 +54,7 @@ async function greenhouseQuestions(jobKey: string): Promise<{ questions: FormQue
 
 interface DomField {
   id: string;
-  kind: "text" | "textarea" | "combobox" | "file" | "checkbox-group";
+  kind: "text" | "textarea" | "combobox" | "file" | "checkbox" | "checkbox-group";
   label: string;
   required: boolean;
   options: string[];
@@ -64,7 +64,7 @@ async function readFields(page: Page): Promise<DomField[]> {
   return page.evaluate(() => {
     const clean = (s: string | null | undefined) => (s ?? "").replace(/\*/g, "").replace(/\s+/g, " ").trim();
     const out: {
-      id: string; kind: "text" | "textarea" | "combobox" | "file" | "checkbox-group"; label: string; required: boolean; options: string[];
+      id: string; kind: "text" | "textarea" | "combobox" | "file" | "checkbox" | "checkbox-group"; label: string; required: boolean; options: string[];
     }[] = [];
     for (const el of Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input[id], textarea[id]"))) {
       if (el.id.startsWith("iti-") || el.id.startsWith("g-recaptcha") || el.type === "hidden" || el.type === "checkbox") continue;
@@ -81,6 +81,12 @@ async function readFields(page: Page): Promise<DomField[]> {
       const required = /\*/.test(set.querySelector("legend")?.textContent ?? "") || boxes.some((b) => b.required);
       out.push({ id: boxes[0].id, kind: "checkbox-group", label: legend, required, options });
     }
+    // A lone checkbox is a yes or no question, usually a consent ("By checking this box, I consent to...").
+    for (const box of Array.from(document.querySelectorAll<HTMLInputElement>("input[type=checkbox][id]"))) {
+      if (box.closest("fieldset")) continue;
+      const label = clean(document.querySelector(`label[for="${CSS.escape(box.id)}"]`)?.textContent || box.closest("label")?.textContent);
+      out.push({ id: box.id, kind: "checkbox", label, required: box.required || box.getAttribute("aria-required") === "true", options: ["Yes", "No"] });
+    }
     return out;
   });
 }
@@ -91,28 +97,47 @@ const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 async function comboboxOptions(page: Page, id: string, typed?: string): Promise<string[]> {
   const input = page.locator(`[id="${id}"]`);
-  await input.click();
-  if (typed) await input.fill(typed);
   const options = page.locator(OPTION);
-  await options.first().waitFor({ timeout: 5000 }).catch(() => undefined);
-  const texts = (await options.allTextContents()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
-  await page.keyboard.press("Escape");
+  let texts: string[] = [];
+  // The first click on a page sometimes only focuses the field, so an empty list gets one more try.
+  for (let attempt = 0; attempt < 2 && !texts.length; attempt++) {
+    await input.click();
+    if (typed) await input.fill(typed);
+    await options.first().waitFor({ timeout: attempt ? 3000 : 5000 }).catch(() => undefined);
+    texts = (await options.allTextContents()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    await page.keyboard.press("Escape");
+  }
   return texts;
 }
 
+/** What the combobox shows as its selection (a value, chips, or the placeholder); null when the page gives no way to tell. */
+function comboboxText(page: Page, id: string): Promise<string | null> {
+  return page.evaluate((fieldId) => document.getElementById(fieldId)?.closest('[class*="select__control"]')?.textContent ?? null, id);
+}
+
+/**
+ * Picks an option: first by typing, which narrows long lists, then from the open list, for a
+ * combobox that doesn't filter as typed. True only when the selection the form shows changed,
+ * since a click can land without selecting anything.
+ */
 async function chooseCombobox(page: Page, id: string, value: string, typed = value): Promise<boolean> {
   const input = page.locator(`[id="${id}"]`);
-  await input.click();
-  await input.fill(typed);
-  const exact = page.locator(OPTION, { hasText: new RegExp(`^\\s*${escapeRegex(value)}`, "i") }).first();
-  try {
-    await exact.waitFor({ timeout: 8000 });
-    await exact.click();
-    return true;
-  } catch {
-    await page.keyboard.press("Escape");
-    return false;
+  const wanted = page.locator(OPTION, { hasText: new RegExp(`^\\s*${escapeRegex(value)}`, "i") }).first();
+  const before = await comboboxText(page, id);
+  for (const text of [typed, ""]) {
+    try {
+      await input.click();
+      await input.fill(text);
+      await wanted.waitFor({ timeout: text ? 8000 : 4000 });
+      await wanted.click({ timeout: 4000 });
+      const after = await comboboxText(page, id);
+      if (after === null || after !== before) return true;
+    } catch {
+      // Falls through to the next way of picking it.
+    }
+    await page.keyboard.press("Escape").catch(() => undefined);
   }
+  return false;
 }
 
 /**
@@ -180,7 +205,7 @@ const CODE_PROMPT = /(security|verification) code/i;
 async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
   const ids = greenhouseIds(jobKey)!;
   const report = fillReport(page, "form#application-form, form");
-  const { answers, unanswered } = report;
+  const { answers, unanswered, stuck } = report;
   const done = report.done.bind(report);
 
   const solver = watchSolver(page);
@@ -189,6 +214,8 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
     { waitUntil: "domcontentloaded", timeout: 45_000 },
   );
   await page.locator("#first_name").waitFor({ timeout: 30_000 });
+  // The form is drawn before its scripts take over; what is typed or picked before that is lost.
+  await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => undefined);
 
   // Some questions only appear after another is answered (race after "Hispanic/Latino?"),
   // so the form is read again until no new fields show up.
@@ -210,21 +237,35 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
         } else if (field.id === "cover_letter" && field.required) {
           return done("failed", "This form requires a cover letter. Turn on resume tailoring so LeoPad writes one.");
         } else if (field.required) {
-          unanswered.push({ label: label || field.id, options: [] });
+          return done("failed", unsupported(label || field.id).error);
         }
         continue;
       }
       if (field.id === "country") {
         const country = ctx.profile.contact.country || "United States";
         if (await chooseCombobox(page, field.id, country)) answers.push({ label: "Country", value: country });
-        else if (field.required) unanswered.push({ label: "Country", options: [] });
+        else if (field.required) stuck.push("Country");
         continue;
       }
       if (field.id === "candidate-location") {
         const city = ctx.profile.contact.city;
         const place = [city, ctx.profile.contact.state].filter(Boolean).join(", ");
         if (city && (await chooseCombobox(page, field.id, city, place))) answers.push({ label: "Location", value: place });
-        else if (field.required) unanswered.push({ label: label || "Location", options: [] });
+        else if (field.required) stuck.push(label || "Location");
+        continue;
+      }
+      if (field.kind === "checkbox") {
+        // Optional boxes (newsletters, talent pools) stay unticked.
+        if (!field.required) continue;
+        const value = await ctx.answer({ label, options: field.options }, true);
+        if (value === "Yes") {
+          await page.locator(`[id="${field.id}"]`).check();
+          answers.push({ label, value: "Checked" });
+        } else if (value === null) {
+          unanswered.push({ label, options: field.options });
+        } else {
+          return done("failed", `This form can't be sent without ticking "${label.slice(0, 100)}", and your answer to it is No. Apply to this one yourself.`);
+        }
         continue;
       }
       const section = await fillHistoryField(page, field, ctx);
@@ -251,7 +292,7 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
       }
       if (field.kind === "combobox") {
         if (await chooseCombobox(page, field.id, value)) answers.push({ label, value });
-        else if (field.required) unanswered.push({ label, options });
+        else if (field.required) stuck.push(label);
       } else {
         await page.locator(`[id="${field.id}"]`).fill(value);
         answers.push({ label, value });
@@ -259,7 +300,8 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
     }
   }
 
-  if (unanswered.length) return report.held();
+  const incomplete = await report.incomplete();
+  if (incomplete) return incomplete;
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
   await report.captureForm();

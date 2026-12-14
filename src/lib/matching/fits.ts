@@ -1,5 +1,5 @@
 import "server-only";
-import { getApplySettings } from "@/lib/apply/store";
+import { getApplySettings } from "@/lib/apply/settings";
 import { sql } from "@/lib/core/db";
 import { buildFitMessages, buildScreenMessages, parseFitReview, parseScreen, sampleFitReview, type FitReview } from "./fit";
 import { FORM_SOURCES } from "@/lib/apply/form-sources";

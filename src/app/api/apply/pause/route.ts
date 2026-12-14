@@ -1,4 +1,4 @@
-import { setPause } from "@/lib/apply/store";
+import { setPause } from "@/lib/apply/settings";
 import { error, guard, readJson } from "@/lib/core/http";
 
 const MAX_PAUSE_MS = 14 * 24 * 60 * 60 * 1000;

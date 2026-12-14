@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/core/auth";
-import { getApplicationProfile, listBankQuestions, listQuestions } from "@/lib/answers/store";
-import { getApplySettings } from "@/lib/apply/store";
+import { listBankQuestions, listQuestions } from "@/lib/answers/store";
+import { getApplicationProfile } from "@/lib/profile/application-store";
+import { getApplySettings } from "@/lib/apply/settings";
 import { browserAvailable } from "@/lib/apply/browser";
 import { encryptionProblem } from "@/lib/core/crypto";
 import { getEmailAccount } from "@/lib/inbox/inbox";

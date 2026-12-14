@@ -1,6 +1,6 @@
 import "server-only";
 import type { ApplicationProfile } from "./application-profile";
-import { getApplicationProfile, saveApplicationProfile } from "@/lib/answers/store";
+import { getApplicationProfile, saveApplicationProfile } from "./application-store";
 import { sql } from "@/lib/core/db";
 import { callOpenRouter, openRouterConfig } from "@/lib/ai/openrouter";
 import { redactContact } from "@/lib/core/privacy";

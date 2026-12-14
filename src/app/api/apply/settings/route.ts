@@ -1,4 +1,4 @@
-import { MAX_DAILY, saveApplySettings, saveSkipCompanies, VERDICTS } from "@/lib/apply/store";
+import { MAX_DAILY, saveApplySettings, saveSkipCompanies, VERDICTS } from "@/lib/apply/settings";
 import { error, guard, readJson } from "@/lib/core/http";
 
 /** Saves `{enabled, dailyLimit, minVerdict}`, or just `{skipCompanies}`, the companies never auto-applied to. */

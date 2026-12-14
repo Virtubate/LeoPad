@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/core/auth";
-import { listAttempts } from "@/lib/apply/store";
+import { listAttempts } from "@/lib/apply/attempts";
 import { ApplyActivity } from "@/components/ApplyActivity";
 
 export default async function ActivityPage() {

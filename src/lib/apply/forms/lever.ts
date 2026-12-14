@@ -206,7 +206,8 @@ async function fillLever(page: Page, jobKey: string, ctx: FillContext): Promise<
     }
   }
 
-  if (unanswered.length) return report.held();
+  const incomplete = await report.incomplete();
+  if (incomplete) return incomplete;
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
   await report.captureForm();

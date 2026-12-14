@@ -1,4 +1,4 @@
-import { getApplicationProfile } from "@/lib/answers/store";
+import { getApplicationProfile } from "@/lib/profile/application-store";
 import { currentUser } from "@/lib/core/auth";
 import { error, guard, readJson } from "@/lib/core/http";
 import { sanitizeResumeProfile } from "@/lib/profile/resume-profile";

@@ -2,7 +2,8 @@ import "server-only";
 import { createAnswerEngine } from "@/lib/answers/engine";
 import { currentRoleStart, parseMonthYear } from "@/lib/answers/rules";
 import { missingAnswers } from "@/lib/profile/application-profile";
-import { getApplicationProfile, recordQuestion } from "@/lib/answers/store";
+import { recordQuestion } from "@/lib/answers/store";
+import { getApplicationProfile } from "@/lib/profile/application-store";
 import { findDuplicateSubmission, type Status } from "./applications";
 import { browserAvailable, openBrowser } from "./browser";
 import { sql } from "@/lib/core/db";
@@ -72,6 +73,10 @@ export async function applyToJob(
     const engine = await createAnswerEngine(userId, job, profile);
     const open = await engine.cover(form.questions);
     if (open.length) {
+      if (mode === "dry_run") {
+        const reason = `${held(open.length)} ${open.map((q) => `"${q.label.slice(0, 80)}"`).join(", ")}`;
+        return { id: await saveAttempt(userId, jobKey, mode, { status: "needs_answers", reason }), status: "needs_answers", reason };
+      }
       for (const q of open) await recordQuestion(userId, q.label, q.options, jobKey, job.company);
       const id = await saveAttempt(userId, jobKey, mode, {
         status: "needs_answers", reason: `${held(open.length)} LeoPad emailed them to you and added them under Settings, Answers.`,
@@ -130,7 +135,8 @@ export async function applyToJob(
       }
     }
     if (!result) throw new Error("unreachable");
-    for (const q of result.unanswered) await recordQuestion(userId, q.label, q.options, jobKey, job.company);
+    // A dry run only reports; it never leaves questions waiting on the user.
+    if (mode === "submit") for (const q of result.unanswered) await recordQuestion(userId, q.label, q.options, jobKey, job.company);
     if (result.status === "submitted") {
       await markApplied(userId, job);
       // Questions this job left open were answered on the form, so they no longer wait on the user.
