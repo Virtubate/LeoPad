@@ -79,3 +79,15 @@ export function topPlaces(jobs: { locations: string[] }[], limit = 12): string[]
   }
   return [...counts].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([c]) => c);
 }
+
+/** How long ago a job was posted, in the coarse terms job boards use: "Today", "3 days ago", "2 weeks ago". */
+export function postedAgo(postedAt: string | null, now = new Date()): string {
+  if (!postedAt) return "";
+  const days = Math.floor((now.getTime() - new Date(postedAt).getTime()) / 86_400_000);
+  if (Number.isNaN(days)) return "";
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 14) return `${days} days ago`;
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
+  return `${Math.floor(days / 30)} months ago`;
+}

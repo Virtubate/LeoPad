@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { similarSaved } from "@/lib/answers";
-import { jobLevel, jobWorkplace, NO_FILTERS, passesFilters, topPlaces } from "@/lib/job-filters";
+import { jobLevel, jobWorkplace, NO_FILTERS, passesFilters, postedAgo, topPlaces } from "@/lib/job-filters";
 import { companyDomain } from "@/lib/logos";
 
 const job = { title: "Product Analyst", locations: ["San Diego, CA"], remote: false, years: 3, pay: { min: 110000, max: 140000 }, sponsorship: "unknown" };
@@ -68,5 +68,17 @@ describe("companyDomain", () => {
     expect(companyDomain("New Relic")).toBe("newrelic.com");
     expect(companyDomain("Scale AI")).toBe("scale.com");
     expect(companyDomain("Datadog")).toBe("datadoghq.com");
+  });
+});
+
+describe("postedAgo", () => {
+  const now = new Date("2026-12-13T20:00:00Z");
+  it("says how long ago in days, weeks or months", () => {
+    expect(postedAgo("2026-12-13T08:00:00Z", now)).toBe("Today");
+    expect(postedAgo("2026-12-12T08:00:00Z", now)).toBe("Yesterday");
+    expect(postedAgo("2026-12-08T20:00:00Z", now)).toBe("5 days ago");
+    expect(postedAgo("2026-11-22T20:00:00Z", now)).toBe("3 weeks ago");
+    expect(postedAgo("2026-08-01T20:00:00Z", now)).toBe("4 months ago");
+    expect(postedAgo(null, now)).toBe("");
   });
 });

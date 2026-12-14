@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { TOP_COUNT } from "@/lib/apply-top";
 import { postJson, safeUrl } from "@/lib/client";
 import { formSource } from "@/lib/form-sources";
-import { activeFilterCount, LEVELS, NO_FILTERS, passesFilters, topPlaces, WORKPLACES, type JobFilters } from "@/lib/job-filters";
+import { activeFilterCount, LEVELS, NO_FILTERS, passesFilters, postedAgo, topPlaces, WORKPLACES, type JobFilters } from "@/lib/job-filters";
 import type { MatchView } from "@/lib/matches";
 import { Bookmark, BookmarkCheck, Check, ExternalLink, FileText, MapPin, Search, Sparkles, X } from "lucide-react";
 import { CompanyAvatar } from "./CompanyAvatar";
@@ -81,6 +81,7 @@ function Details({ m, status, onClose, onStatus }: { m: MatchView; status: strin
         <p className="mt-3 text-sm text-slate-600">
           {m.locations.join(" · ") || "Location not listed"}
           {m.compensation && ` · ${m.compensation}`}
+          {m.postedAt && ` · Posted ${new Date(m.postedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })} (${postedAgo(m.postedAt).toLowerCase()})`}
         </p>
         <div className="mt-6 flex items-center gap-4 rounded-2xl border border-slate-200 p-4">
           <ScoreRing score={m.fit?.score ?? m.score} color={tone.ring} label={tone.label} />
@@ -349,6 +350,7 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {m.compensation && <span className="chip bg-white/70 text-slate-700">{m.compensation}</span>}
                       {m.isNew && <span className="chip bg-white/70 text-amber-800">New</span>}
+                      {m.postedAt && <span className="px-1 py-0.5 text-xs text-slate-500" title={`Posted ${new Date(m.postedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`}>{postedAgo(m.postedAt)}</span>}
                       {m.sponsorship !== "unknown" && (needsSponsorship || m.sponsorship !== "no") && <span className={`chip ${sponsorship.className}`}>{sponsorship.label}</span>}
                       {queued(m) && <span className="chip bg-slate-950 text-white">In auto-apply queue</span>}
                       {m.appliedToRepost && <span className="chip bg-white/70 text-amber-800">Repost of one you applied to</span>}
