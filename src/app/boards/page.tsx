@@ -4,7 +4,7 @@ import { BoardList } from "@/components/BoardList";
 
 const SOURCES = [
   { id: "greenhouse", name: "Greenhouse", note: "LeoPad finds these jobs and applies to them for you." },
-  { id: "lever", name: "Lever", note: "LeoPad finds these jobs and applies to them for you. A few Lever forms show a captcha; those come back to you." },
+  { id: "lever", name: "Lever", note: "LeoPad finds these jobs. Lever shows its browser a picture captcha on every application, so your Backlog lists the good fits for you to send." },
   { id: "ashby", name: "Ashby", note: "LeoPad finds these jobs and applies to them for you." },
 ];
 

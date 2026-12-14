@@ -2,7 +2,7 @@ import { chromium } from "playwright-core";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 import { resolveAnswer } from "@/lib/answers/rules";
-import { formAdapter } from "@/lib/apply/forms";
+import { fillAdapter } from "@/lib/apply/forms";
 import { EMPTY_APPLICATION_PROFILE, type ApplicationProfile } from "@/lib/profile/application-profile";
 
 vi.mock("server-only", () => ({}));
@@ -43,7 +43,7 @@ describe.skipIf(!jobs.length)("application forms, filled without submitting", ()
       const browser = await chromium.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-        const result = await formAdapter(jobKey)!.fill(page, jobKey, {
+        const result = await fillAdapter(jobKey)!.fill(page, jobKey, {
           profile,
           answer: async (question, required = true) => {
             const answer = resolveAnswer(question, profile, new Map(), jobKey.split(":")[1]);

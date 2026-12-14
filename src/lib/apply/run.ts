@@ -16,6 +16,7 @@ import { LIMITS, reserve } from "@/lib/core/quota";
 import { markApplied, saveAttempt, type AttemptResult, type JobRow, type Mode } from "./attempts";
 import { documentsFor } from "./documents";
 import { formAdapter } from "@/lib/apply/forms";
+import { PAUSED_SOURCES } from "./form-sources";
 import { conflictReason } from "./rules";
 import type { FillResult } from "@/lib/apply/forms/types";
 
@@ -63,7 +64,7 @@ export async function applyToJob(
 
   const adapter = formAdapter(jobKey);
   if (!browserAvailable()) return blocked("The browser service isn't set up yet.");
-  if (!adapter) return { id: null, status: "skipped", reason: "Auto-apply works on Greenhouse, Ashby and Lever jobs." };
+  if (!adapter) return { id: null, status: "skipped", reason: PAUSED_SOURCES[jobKey.split(":")[0]] ?? "Auto-apply works on Greenhouse and Ashby jobs." };
   if (!(await acquireLock(`apply:${userId}`, 600))) return blocked("Another application for you is already running.");
   try {
     const [job] = await sql<JobRow>("select key, title, company, url, description, remote, location, active from jobs where key = $1", [jobKey]);

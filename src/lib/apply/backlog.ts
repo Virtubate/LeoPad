@@ -4,7 +4,7 @@ import { queueDay } from "./top";
 import { upNext } from "./queue";
 import { sql } from "@/lib/core/db";
 import { fitStatus } from "@/lib/matching/fits";
-import { formSource } from "./form-sources";
+import { formSource, PAUSED_SOURCES } from "./form-sources";
 
 export interface BacklogItem {
   jobKey: string;
@@ -97,7 +97,7 @@ export async function getBacklog(userId: string): Promise<Backlog> {
     if (inQueue.has(r.job_key)) continue;
     const at = r.last_at ? new Date(r.last_at) : null;
     if (!formSource(r.job_key)) {
-      manual.push(item(r, { reason: `LeoPad can't fill ${SITE[r.source] ?? r.source} forms yet.` }));
+      manual.push(item(r, { reason: PAUSED_SOURCES[r.source] ?? `LeoPad can't fill ${SITE[r.source] ?? r.source} forms yet.` }));
     } else if (r.last_status === "failed" && /yourself/i.test(r.last_reason ?? "")) {
       manual.push(item(r, { reason: r.last_reason }));
     } else if (r.last_status === "needs_answers" && at && at > new Date(r.answers_at)) {

@@ -94,7 +94,7 @@ Each user connects a Gmail account made for applications, with a Gmail app passw
 
 ## Auto-apply
 
-`apply/run.ts` applies to one job (Greenhouse, Ashby or Lever) for one user, under a per-user lock, in this order:
+`apply/run.ts` applies to one job (Greenhouse or Ashby; `apply/form-sources.ts` lists the boards it sends to and the ones that are paused) for one user, under a per-user lock, in this order:
 
 1. Checks: the job is still listed, the profile is complete, the job isn't already applied to or a repost of an applied role, and the posting doesn't clash with the user's sponsorship needs or work arrangements (`rules.ts`). A problem with the job is recorded as a skipped attempt, which keeps it out of the queue for a week. A problem with the user's setup (incomplete settings, a daily allowance used up) is not held against the job.
 2. Questions: the adapter lists the form's required questions from the site's API and the answer engine works through them. If any are left for the user, the job waits; nothing has cost a browser yet.
@@ -123,6 +123,6 @@ Every question recorded for any user is also added to `question_bank` (label and
 - Picture captchas can't be solved: Browserbase's solver handles a standard reCAPTCHA box but doesn't act on the invisible captchas these forms run on Submit, and its "Verified" browser needs an Enterprise plan. LeoPad can only avoid being shown one. Measured on live forms in December 2026 with the request that sends the application blocked:
   - Greenhouse: no challenge seen.
   - Ashby: each employer sets a strictness. The strict ones (reCAPTCHA action `job_apply_low`) challenged about 6 in 7 data-center browsers and 4 in 10 residential ones, decided anew per browser; mouse movement, typed input and saved Google cookies changed nothing. Four residential tries get most applications through.
-  - Lever (hCaptcha): challenged 9 of 9 browsers at four employers, residential or not, so Lever applications don't go through at present.
+  - Lever (hCaptcha): challenged 9 of 9 browsers at four employers, residential or not. Lever is therefore paused (`PAUSED_SOURCES`): its form adapter stays and `npm run test:forms` still fills Lever forms, but the queue leaves Lever jobs out and the Backlog lists the good fits for the user to send.
 - Forms that require an upload other than a resume or cover letter (a portfolio file, a transcript) are skipped.
 - Portals that need per-employer accounts (Workday, iCIMS, Taleo) aren't supported yet.

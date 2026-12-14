@@ -66,7 +66,7 @@ export default async function Dashboard() {
           {fits.backlogFull &&
             `AI reviews are paused: ${summary.queued} fits already wait, more than ${BACKLOG_DAYS} days at your daily limit. `}
           {!fits.backlogFull && fits.remaining > 0 && `${fits.remaining} matches are still to be read. `}
-          {summary.manual > 0 && `${summary.manual} good fits are on Lever or Ashby, which LeoPad can't apply to yet; use their Apply button.`}
+          {summary.manual > 0 && `${summary.manual} good fits are on Lever, where a captcha stops LeoPad; send those with their Apply button.`}
         </p>
       )}
       {!settings.enabled && fits.consented && (

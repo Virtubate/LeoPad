@@ -90,7 +90,8 @@ describe("form sources", () => {
   it("knows which job boards LeoPad can fill", () => {
     expect(formSource("greenhouse:stripe:123")).toBe("greenhouse");
     expect(formSource("ashby:lambda:c0116ab6")).toBe("ashby");
-    expect(formSource("lever:veeva:593dd7a0")).toBe("lever");
+    // Lever is paused: its captcha stops every automated browser.
+    expect(formSource("lever:veeva:593dd7a0")).toBeNull();
     expect(formSource("workday:acme:1")).toBeNull();
     expect(formSource("ashby:lambda")).toBeNull();
     expect(ashbyIds("ashby:lambda:c0116ab6")).toEqual({ board: "lambda", id: "c0116ab6" });

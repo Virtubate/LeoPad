@@ -393,7 +393,7 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-slate-900" disabled={!props.canAutoApply} checked={autoApply.enabled} onChange={(e) => setAutoApply((a) => ({ ...a, enabled: e.target.checked }))} />
             <span className="flex-1">
               <span className="font-medium text-slate-900">Apply for me automatically</span>
-              <span className="mt-1 block text-slate-500">Good and strong fits only, on Greenhouse, Ashby and Lever forms. You can pause anytime.</span>
+              <span className="mt-1 block text-slate-500">Good and strong fits only, on Greenhouse and Ashby forms. You can pause anytime.</span>
               {autoApply.enabled && (
                 <select className="input mt-3 w-48" value={autoApply.dailyLimit} onChange={(e) => setAutoApply((a) => ({ ...a, dailyLimit: Number(e.target.value) }))}>
                   {[1, 3, 5, 10, 15, 20, 25].map((n) => <option key={n} value={n}>{n} a day</option>)}
