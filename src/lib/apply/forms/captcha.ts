@@ -57,7 +57,8 @@ export async function waitForOutcome<T extends string>(
     const shown = !solving && (await captchaShown(page));
     stuckSince = shown ? (stuckSince ?? Date.now()) : null;
     if (stuckSince !== null && Date.now() - stuckSince > STUCK_MS) return "captcha";
-    if (elapsed > budget || (elapsed > timeoutMs && !solving)) return shown ? "captcha" : "timeout";
+    // Out of time. A challenge still on the page is the reason, whether or not the solver is still trying.
+    if (elapsed > budget || (elapsed > timeoutMs && !solving)) return shown || (await captchaShown(page)) ? "captcha" : "timeout";
   }
   return state.winner as T;
 }

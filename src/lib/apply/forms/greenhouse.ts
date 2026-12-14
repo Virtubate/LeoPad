@@ -302,12 +302,13 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
 
   const incomplete = await report.incomplete();
   if (incomplete) return incomplete;
-  if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
+  const submit = page.getByRole("button", { name: /submit application/i });
+  if (!ctx.submit) return report.dryRun(submit);
 
   await report.captureForm();
   await pause(page, 1000, 2000);
   const submittedAt = new Date();
-  await page.getByRole("button", { name: /submit application/i }).click();
+  await submit.click();
   for (let step = 0; step < 2; step++) {
     const outcome = await waitForOutcome(page, solver, {
       url: (timeout) => page.waitForURL(/confirmation/i, { timeout }),
@@ -329,8 +330,7 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
     answers.push({ label: "Email security code", value: "(from inbox)" });
     await page.getByRole("button", { name: /submit|verify/i }).first().click();
   }
-  const invalid = await page.locator('[aria-invalid="true"]').count();
-  return done("failed", invalid ? `The form rejected ${invalid} fields after submitting.` : "Greenhouse didn't confirm the application.");
+  return report.unconfirmed("Greenhouse", '[aria-invalid="true"]');
 }
 
 export const greenhouse: FormAdapter = { questions: greenhouseQuestions, fill: fillGreenhouse };

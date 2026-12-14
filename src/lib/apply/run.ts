@@ -1,4 +1,5 @@
 import "server-only";
+import type { Page } from "playwright-core";
 import { createAnswerEngine } from "@/lib/answers/engine";
 import { currentRoleStart, parseMonthYear } from "@/lib/answers/rules";
 import { missingAnswers } from "@/lib/profile/application-profile";
@@ -17,6 +18,14 @@ import { documentsFor } from "./documents";
 import { formAdapter } from "@/lib/apply/forms";
 import { conflictReason } from "./rules";
 import type { FillResult } from "@/lib/apply/forms/types";
+
+/** A browser error in one line: what failed and, when Playwright says so, what it was waiting for. */
+function browserError(e: unknown): string {
+  if (!(e instanceof Error)) return "unknown error";
+  const [first, ...rest] = e.message.split("\n");
+  const waiting = rest.find((line) => line.includes("waiting for "))?.replace(/^[\s-]+/, "").trim();
+  return `${first.slice(0, 200)}${waiting ? ` (${waiting.slice(0, 120)})` : ""}`;
+}
 
 const held = (count: number) => `${count} ${count === 1 ? "question" : "questions"} only you can answer.`;
 
@@ -107,9 +116,10 @@ export async function applyToJob(
         return { id, status: "failed", reason, usedBrowser: true };
       }
       sessionId = remote.sessionId;
+      let page: Page | null = null;
       try {
         const context = remote.browser.contexts()[0] ?? (await remote.browser.newContext());
-        const page = context.pages()[0] ?? (await context.newPage());
+        page = context.pages()[0] ?? (await context.newPage());
         await page.setViewportSize({ width: 1280, height: 900 }).catch(() => undefined);
         result = await adapter.fill(page, jobKey, {
           profile,
@@ -121,7 +131,9 @@ export async function applyToJob(
           getCode: (since) => waitForCode(userId, since),
         });
       } catch (e) {
-        result = { status: "failed", reason: `The browser step failed: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : "unknown error"}`, answers: [], unanswered: [], screenshot: null };
+        // Keep a picture of where the page stopped; without one the failure can't be diagnosed.
+        const screenshot = await page?.screenshot({ type: "jpeg", quality: 70, fullPage: true, timeout: 10_000 }).then((shot) => Buffer.from(shot), () => null) ?? null;
+        result = { status: "failed", reason: `The browser step failed: ${browserError(e)}`, answers: [], unanswered: [], screenshot };
       } finally {
         await remote.close();
       }

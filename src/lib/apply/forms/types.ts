@@ -1,4 +1,4 @@
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import type { FormQuestion } from "@/lib/answers/rules";
 import type { ApplicationProfile } from "@/lib/profile/application-profile";
 
@@ -68,6 +68,23 @@ export function fillReport(page: Page, formSelector: string) {
       return { status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot, ...(captcha && { captcha }) };
     },
     /**
+     * Ends a run that must not submit. Submit is checked without being clicked, so a dry run
+     * still proves the last step would work.
+     */
+    async dryRun(submit: Locator): Promise<FillResult> {
+      const clickable = await submit.click({ trial: true, timeout: 10_000 }).then(() => true, () => false);
+      return clickable
+        ? this.done("dry_run", "Filled the form without submitting.")
+        : this.done("failed", "The form was filled, but its Submit button couldn't be clicked.");
+    },
+    /** Ends a run whose submission wasn't confirmed, naming the fields the form marked wrong. */
+    async unconfirmed(site: string, invalidSelector: string): Promise<FillResult> {
+      const names = await invalidFields(page, invalidSelector);
+      if (!names.length) return this.done("failed", `${site} didn't confirm the application.`);
+      const shown = names.slice(0, 3).map((name) => `"${name}"`).join(", ");
+      return this.done("failed", `The form didn't accept ${shown}${names.length > 3 ? ` and ${names.length - 3} more` : ""} when submitting.`);
+    },
+    /**
      * The result that stops a fill before Submit, or null when every required field is in. Questions
      * left for the user hold the job for their answers; a field the form wouldn't take is a failed
      * attempt, never a question for the user, since the answer is already known.
@@ -81,6 +98,26 @@ export function fillReport(page: Page, formSelector: string) {
       return this.done("failed", `The form didn't take the answer for ${names}${stuck.length > 3 ? ` and ${stuck.length - 3} more` : ""}. LeoPad will try again.`);
     },
   };
+}
+
+/** What the form calls each field it marked wrong: the field's label, or the error text itself. */
+async function invalidFields(page: Page, selector: string): Promise<string[]> {
+  const names = await page.locator(selector).evaluateAll((els) =>
+    els.map((el) => {
+      const text = (node: Element | null | undefined) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (!el.matches("input, select, textarea, button, [role=combobox]")) return text(el);
+      const labelledBy = (el.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => text(document.getElementById(id))).join(" ").trim();
+      const id = el.getAttribute("id");
+      return (
+        labelledBy ||
+        el.getAttribute("aria-label") ||
+        (id ? text(document.querySelector(`label[for="${CSS.escape(id)}"]`)) : "") ||
+        text(el.closest("fieldset")?.querySelector("legend")) ||
+        text(el.closest("label"))
+      );
+    }),
+  ).catch(() => [] as string[]);
+  return [...new Set(names.map((name) => name.replace(/\s*\*$/, "").slice(0, 80)).filter(Boolean))];
 }
 
 /** A required upload or input type LeoPad has no way to provide. */

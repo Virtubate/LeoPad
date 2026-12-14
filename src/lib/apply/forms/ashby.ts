@@ -177,11 +177,12 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
 
   const incomplete = await report.incomplete();
   if (incomplete) return incomplete;
-  if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
+  const submit = page.getByRole("button", { name: /submit application/i });
+  if (!ctx.submit) return report.dryRun(submit);
 
   await report.captureForm();
   await pause(page, 1000, 2000);
-  await page.getByRole("button", { name: /submit application/i }).click();
+  await submit.click();
   const outcome = await waitForOutcome(page, solver, {
     confirmed: (timeout) => page.getByText(CONFIRMED).first().waitFor({ timeout }),
     success: (timeout) => page.locator(".ashby-application-form-success-container").waitFor({ timeout }),
@@ -190,8 +191,7 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
   if (outcome === "confirmed" || outcome === "success") return done("submitted", "Ashby confirmed the application.");
   if (outcome === "captcha") return done("failed", "Ashby showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.", true);
   if (outcome === "rejected") return done("failed", "Ashby didn't accept the submission from the automated browser. Apply to this one yourself.");
-  const invalid = await page.locator('[aria-invalid="true"], [class*="_error_"]').count();
-  return done("failed", invalid ? `The form rejected ${invalid} fields after submitting.` : "Ashby didn't confirm the application.");
+  return report.unconfirmed("Ashby", '[aria-invalid="true"], [class*="_error_"]');
 }
 
 export const ashby: FormAdapter = { questions: ashbyQuestions, fill: fillAshby };

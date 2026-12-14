@@ -208,11 +208,13 @@ async function fillLever(page: Page, jobKey: string, ctx: FillContext): Promise<
 
   const incomplete = await report.incomplete();
   if (incomplete) return incomplete;
-  if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
+  // The page also holds a hidden submit button that belongs to the captcha, so only a visible one counts.
+  const submit = page.locator("#btn-submit:visible, button[type=submit]:visible").first();
+  if (!ctx.submit) return report.dryRun(submit);
 
   await report.captureForm();
   await pause(page, 1000, 2000);
-  await page.locator("#btn-submit, button[type=submit]").first().click();
+  await submit.click();
   const outcome = await waitForOutcome(page, solver, {
     thanks: (timeout) => page.waitForURL(/\/thanks/, { timeout }),
     confirmed: (timeout) => page.getByText(/application submitted|thank you for applying/i).first().waitFor({ timeout }),
