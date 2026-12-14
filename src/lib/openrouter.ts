@@ -4,12 +4,18 @@ export interface ChatMessage {
 }
 
 export const DEFAULT_MODEL = "x-ai/grok-4.7";
+/** Screening and fit reviews run often, so they use a fast, inexpensive model. */
+export const DEFAULT_REVIEW_MODEL = "anthropic/claude-haiku-5.5";
 
-/** The key and model to use, or null when no key is configured. */
-export function openRouterConfig(): { apiKey: string; model: string } | null {
+/**
+ * The key and model to use, or null when no key is configured. "review" is for the high-volume
+ * screening and fit reviews; everything the user reads as their own writing uses the main model.
+ */
+export function openRouterConfig(task: "main" | "review" = "main"): { apiKey: string; model: string } | null {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return null;
-  return { apiKey, model: process.env.OPENROUTER_MODEL?.trim() || DEFAULT_MODEL };
+  const main = process.env.OPENROUTER_MODEL?.trim() || DEFAULT_MODEL;
+  return { apiKey, model: task === "review" ? process.env.OPENROUTER_REVIEW_MODEL?.trim() || DEFAULT_REVIEW_MODEL : main };
 }
 
 export class OutOfCreditsError extends Error {
@@ -39,8 +45,11 @@ export async function callOpenRouter(
   if (resp.status === 402) throw new OutOfCreditsError();
   if (!resp.ok) throw new Error(`OpenRouter returned HTTP ${resp.status}`);
   const data = await resp.json();
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content !== "string") throw new Error("OpenRouter returned no content");
+  const choice = data?.choices?.[0];
+  const content = choice?.message?.content;
+  if (typeof content !== "string" || !content) {
+    throw new Error(choice?.finish_reason === "length" ? "The model ran out of room before answering" : "OpenRouter returned no content");
+  }
   return content;
 }
 

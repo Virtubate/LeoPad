@@ -44,8 +44,13 @@ export async function discover(budgetMs: number): Promise<DiscoverResult> {
       await computeMatches(userId, saved!.profile);
       result.usersRanked++;
     }
-    if (Date.now() > deadline) break;
-    result.fitsReviewed += (await reviewNextBatch(userId)).reviewed;
+    // One batch normally; while the queue holds less than a day of applications, keep reviewing
+    // until it's full or the run's time is up.
+    for (let i = 0; i < 40 && Date.now() < deadline; i++) {
+      const batch = await reviewNextBatch(userId);
+      result.fitsReviewed += batch.reviewed;
+      if (!batch.short || batch.reviewed === 0) break;
+    }
   }
   return result;
 }

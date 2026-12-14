@@ -19,7 +19,7 @@ Locally the invite code is `local`, application answers are encrypted with a ran
 - `cursor-app.json` asks the host for a Postgres database, which arrives as `DATABASE_URL`. `npm run build` applies `migrations/` after the Next.js build.
 - Set the `INVITE_CODE` secret; sign-ups are closed without it.
 - Set `LEOPAD_ENCRYPTION_KEY` to a random string (at least 8 characters; longer is better); application answers are encrypted with it and can't be saved without it. Don't change it later, or saved answers become unreadable.
-- Set `OPENROUTER_API_KEY` for resume tailoring, and optionally `OPENROUTER_MODEL` (default `x-ai/grok-4.7`).
+- Set `OPENROUTER_API_KEY` for resume tailoring, and optionally `OPENROUTER_MODEL` (default `x-ai/grok-4.7`) and `OPENROUTER_REVIEW_MODEL` for the title screen and fit reviews (default `anthropic/claude-haiku-5.5`).
 - Optionally set `GEOAPIFY_API_KEY` for address autocomplete in onboarding and Settings (free tier: 3,000 lookups a day).
 - Set `BROWSERBASE_API_KEY` for auto-apply; LeoPad fills forms in a Browserbase cloud browser. Locally it uses Playwright's Chromium instead (`npx playwright-core install chromium`).
 - Set `CRON_SECRET` and have a scheduler (for example cron-job.org) make two calls with `Authorization: Bearer <CRON_SECRET>`:

@@ -9,14 +9,14 @@ export type QuotaKind = keyof typeof LIMITS;
  * conditional upsert is atomic, so parallel requests can't overspend; deleting results
  * (such as fit reviews after a new resume) doesn't give uses back. Returns how many were granted.
  */
-export async function reserve(userId: string, kind: QuotaKind, count = 1): Promise<number> {
+export async function reserve(userId: string, kind: QuotaKind, count = 1, limit: number = LIMITS[kind]): Promise<number> {
   for (let n = count; n > 0; n--) {
     const rows = await sql(
       `insert into ai_quota (user_id, kind, day, used) values ($1, $2, current_date, $3)
        on conflict (user_id, kind, day) do update set used = ai_quota.used + $3
        where ai_quota.used + $3 <= $4
        returning used`,
-      [userId, kind, n, LIMITS[kind]],
+      [userId, kind, n, limit],
     );
     if (rows.length) return n;
   }

@@ -12,6 +12,12 @@ export const BATCH_SIZE = 4;
 /** Job titles per quick screen; only the ones it keeps get a full review. */
 export const SCREEN_SIZE = 40;
 export const DAILY_REVIEWS = LIMITS.fit;
+/**
+ * While fewer good fits are queued than the user applies to in a day, reviews keep going past
+ * DAILY_REVIEWS up to this ceiling, which only guards against a runaway loop.
+ */
+export const REVIEW_CEILING = 600;
+const SCREEN_CEILING = 120;
 /** Reviews pause while the queue holds this many days of auto-applications, so AI spend isn't wasted on a backlog. */
 export const BACKLOG_DAYS = 3;
 
@@ -22,6 +28,10 @@ export interface FitStatus {
   consented: boolean;
   /** Auto-apply already has `BACKLOG_DAYS` of good fits waiting. */
   backlogFull: boolean;
+  /** Fewer good fits are queued than one day of applications, so the daily review cap is lifted. */
+  short: boolean;
+  /** How many reviews today allows: DAILY_REVIEWS, or REVIEW_CEILING while `short`. */
+  cap: number;
 }
 
 /**
@@ -58,20 +68,20 @@ async function countCandidates(userId: string): Promise<number> {
 }
 
 /** Runs the quick title screen over the next unscreened matches. Returns how many titles it judged. */
-async function screenNext(userId: string, resumeText: string, years: number): Promise<number> {
+async function screenNext(userId: string, resumeText: string, years: number, short: boolean): Promise<number> {
   const jobs = await candidates(userId, "unscreened", SCREEN_SIZE);
   if (!jobs.length) return 0;
-  const ai = openRouterConfig();
+  const ai = openRouterConfig("review");
   let keep: Set<number> | null = new Set(jobs.map((_, i) => i));
   if (ai) {
-    if (!(await reserve(userId, "screen", 1))) return 0;
+    if (!(await reserve(userId, "screen", 1, short ? SCREEN_CEILING : LIMITS.screen))) return 0;
     const [profile] = await sql<{ titles: string[] | null }>(
       "select array(select jsonb_array_elements_text(data->'targetTitles')) as titles from profiles where user_id = $1",
       [userId],
     );
     try {
       keep = parseScreen(
-        await callOpenRouter(ai.apiKey, ai.model, buildScreenMessages({ targetTitles: profile?.titles ?? [], yearsExperience: years, resumeText, jobs }), { maxTokens: 800, timeoutMs: 80_000 }),
+        await callOpenRouter(ai.apiKey, ai.model, buildScreenMessages({ targetTitles: profile?.titles ?? [], yearsExperience: years, resumeText, jobs }), { maxTokens: 6000, timeoutMs: 80_000 }),
         jobs.length,
       );
     } catch {
@@ -99,15 +109,17 @@ export async function fitStatus(userId: string): Promise<FitStatus> {
     getApplySettings(userId),
   ]);
   const available = openRouterConfig() !== null || process.env.NODE_ENV !== "production";
-  const backlogFull =
-    settings.enabled && (await reviewSummary(userId, settings.minVerdict)).queued >= settings.dailyLimit * BACKLOG_DAYS;
-  return { remaining, reviewedToday, available, consented, backlogFull };
+  const { queued } = await reviewSummary(userId, settings.minVerdict);
+  const backlogFull = settings.enabled && queued >= settings.dailyLimit * BACKLOG_DAYS;
+  const short = settings.enabled && queued < settings.dailyLimit;
+  return { remaining, reviewedToday, available, consented, backlogFull, short, cap: short ? REVIEW_CEILING : DAILY_REVIEWS };
 }
 
 /** Reviews the next few unreviewed top matches against the user's resume. */
 export async function reviewNextBatch(userId: string): Promise<{ reviewed: number; failed: number } & FitStatus> {
   const before = await fitStatus(userId);
-  if (!before.available || !before.consented || before.backlogFull || before.remaining === 0 || before.reviewedToday >= DAILY_REVIEWS) {
+  const { cap } = before;
+  if (!before.available || !before.consented || before.backlogFull || before.remaining === 0 || before.reviewedToday >= cap) {
     return { reviewed: 0, failed: 0, ...before };
   }
   const [profile] = await sql<{ resume_text: string | null; years: number | null }>(
@@ -116,16 +128,16 @@ export async function reviewNextBatch(userId: string): Promise<{ reviewed: numbe
   );
   if (!profile?.resume_text) return { reviewed: 0, failed: 0, ...before, available: false };
 
-  const ai = openRouterConfig();
+  const ai = openRouterConfig("review");
   const resumeText = ai ? redactContact(profile.resume_text) : profile.resume_text;
   let wanted = await candidates(userId, "kept", BATCH_SIZE);
   // Screen more titles until there's a full batch to review or nothing left to screen.
   for (let i = 0; i < 3 && wanted.length < BATCH_SIZE; i++) {
-    if (!(await screenNext(userId, resumeText, profile.years ?? 0))) break;
+    if (!(await screenNext(userId, resumeText, profile.years ?? 0, before.short))) break;
     wanted = await candidates(userId, "kept", BATCH_SIZE);
   }
   if (!wanted.length) return { reviewed: 0, failed: 0, ...(await fitStatus(userId)) };
-  const granted = ai ? await reserve(userId, "fit", wanted.length) : wanted.length;
+  const granted = ai ? await reserve(userId, "fit", wanted.length, cap) : wanted.length;
   const keys = wanted.slice(0, granted).map((j) => j.key);
   const jobs = await sql<{ key: string; title: string; company: string; description: string }>(
     "select key, title, company, description from jobs where key = any($1::text[])",
@@ -138,7 +150,7 @@ export async function reviewNextBatch(userId: string): Promise<{ reviewed: numbe
       let model: string;
       if (ai) {
         model = ai.model;
-        review = parseFitReview(await callOpenRouter(ai.apiKey, model, buildFitMessages(input), { maxTokens: 1500, timeoutMs: 80_000 }));
+        review = parseFitReview(await callOpenRouter(ai.apiKey, model, buildFitMessages(input), { maxTokens: 6000, timeoutMs: 80_000 }));
         if (!review) throw new Error("unusable reply");
       } else {
         model = "sample";

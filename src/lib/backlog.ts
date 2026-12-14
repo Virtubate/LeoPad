@@ -3,7 +3,7 @@ import { agentStatus } from "./agent-status";
 import { queueDay } from "./apply-top";
 import { upNext } from "./autoapply/run";
 import { sql } from "./db";
-import { DAILY_REVIEWS, fitStatus } from "./fits";
+import { fitStatus } from "./fits";
 import { formSource } from "./form-sources";
 
 export interface BacklogItem {
@@ -121,7 +121,7 @@ export async function getBacklog(userId: string): Promise<Backlog> {
     onHold,
     questions,
     openQuestions: status.questionsWaiting,
-    reviews: { unreviewed: fits.remaining, backlogFull: fits.backlogFull, reviewedToday: fits.reviewedToday, dailyReviews: DAILY_REVIEWS },
+    reviews: { unreviewed: fits.remaining, backlogFull: fits.backlogFull, reviewedToday: fits.reviewedToday, dailyReviews: fits.cap },
   };
 }
 

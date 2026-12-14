@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { getApplySettings } from "@/lib/autoapply/store";
 import { browserAvailable } from "@/lib/browser";
 import { sql } from "@/lib/db";
-import { BACKLOG_DAYS, DAILY_REVIEWS, fitStatus, reviewSummary } from "@/lib/fits";
+import { BACKLOG_DAYS, fitStatus, reviewSummary } from "@/lib/fits";
 import { jobsStatus } from "@/lib/jobs";
 import { computeMatches, listMatches, matchesAreStale } from "@/lib/matches";
 import { isProfileReady } from "@/lib/profile";
@@ -58,7 +58,7 @@ export default async function Dashboard() {
         </p>
         <div className="flex flex-col items-end gap-1">
           <JobsRefresher initial={status} />
-          <FitReviewer initial={fits} dailyLimit={DAILY_REVIEWS} />
+          <FitReviewer initial={fits} />
         </div>
       </div>
       {fits.consented && status.activeJobs > 0 && (fits.backlogFull || summary.manual > 0) && (

@@ -10,12 +10,13 @@ interface Status {
   available: boolean;
   consented: boolean;
   backlogFull: boolean;
+  cap: number;
 }
 
 const MAX_ROUNDS = 20;
 
 /** Reads the top matches' job descriptions against the resume, a few at a time, while the page is open. */
-export function FitReviewer({ initial, dailyLimit }: { initial: Status; dailyLimit: number }) {
+export function FitReviewer({ initial }: { initial: Status }) {
   const router = useRouter();
   const [status, setStatus] = useState(initial);
   const [running, setRunning] = useState(false);
@@ -24,7 +25,7 @@ export function FitReviewer({ initial, dailyLimit }: { initial: Status; dailyLim
   const [total] = useState(initial.remaining);
 
   useEffect(() => {
-    if (started.current || !initial.available || !initial.consented || initial.backlogFull || initial.remaining === 0 || initial.reviewedToday >= dailyLimit) return;
+    if (started.current || !initial.available || !initial.consented || initial.backlogFull || initial.remaining === 0 || initial.reviewedToday >= initial.cap) return;
     started.current = true;
     void (async () => {
       setRunning(true);
@@ -36,11 +37,11 @@ export function FitReviewer({ initial, dailyLimit }: { initial: Status; dailyLim
         }
         setStatus(result.data);
         if (result.data.reviewed > 0) router.refresh();
-        if (result.data.reviewed === 0 || result.data.backlogFull || result.data.remaining === 0 || result.data.reviewedToday >= dailyLimit) break;
+        if (result.data.reviewed === 0 || result.data.backlogFull || result.data.remaining === 0 || result.data.reviewedToday >= result.data.cap) break;
       }
       setRunning(false);
     })();
-  }, [initial, dailyLimit, router]);
+  }, [initial, router]);
 
   if (!status.available || !status.consented) return null;
   if (running) {
@@ -58,8 +59,8 @@ export function FitReviewer({ initial, dailyLimit }: { initial: Status; dailyLim
     );
   }
   if (error) return <p className="text-sm text-rose-600">{error}</p>;
-  if (status.remaining > 0 && status.reviewedToday >= dailyLimit) {
-    return <p className="text-sm text-slate-500">Reviewed {dailyLimit} jobs today. The rest are reviewed tomorrow.</p>;
+  if (status.remaining > 0 && status.reviewedToday >= status.cap) {
+    return <p className="text-sm text-slate-500">Reviewed {status.cap} jobs today. The rest are reviewed tomorrow.</p>;
   }
   return null;
 }
