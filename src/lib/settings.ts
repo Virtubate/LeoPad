@@ -69,6 +69,7 @@ export function fillFromResume<T extends ApplicationProfile>(app: T, s: ResumeSu
 
 export const SECTIONS = [
   { id: "profile", label: "Profile", hint: "Resume, contact, experience" },
+  { id: "resume", label: "Resume details", hint: "Jobs, education, skills" },
   { id: "eligibility", label: "Work eligibility", hint: "Authorization and sponsorship" },
   { id: "preferences", label: "Job preferences", hint: "Roles, places, pay" },
   { id: "auto-apply", label: "Auto-apply", hint: "Schedule, documents, email" },

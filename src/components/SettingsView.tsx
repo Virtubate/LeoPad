@@ -15,7 +15,9 @@ import { postJson } from "@/lib/client";
 import type { ResumeSuggestions } from "@/lib/resume";
 import { fillFromResume, SECTIONS, sectionOfMissing, type SectionId } from "@/lib/settings";
 import type { SearchProfile } from "@/lib/types";
+import type { ResumeProfile } from "@/lib/resume-profile";
 import { AddressInput } from "./AddressInput";
+import { ResumeDetails } from "./ResumeDetails";
 import { TagInput } from "./TagInput";
 import { ExternalLink } from "lucide-react";
 
@@ -51,6 +53,7 @@ export function SettingsView(props: {
   search: SearchProfile;
   application: ApplicationProfile;
   hasResume: boolean;
+  resumeProfile: { profile: ResumeProfile; readAt: string } | null;
   autoApply: ReactNode;
   waitingQuestions: ReactNode;
   savedAnswers: ReactNode;
@@ -64,6 +67,7 @@ export function SettingsView(props: {
   useEffect(() => setSection(fromUrl), [fromUrl]);
   const [search, setSearch] = useState(props.search);
   const [app, setApp] = useState<App>(props.application);
+  const [resumeProfile, setResumeProfile] = useState(props.resumeProfile);
   const [state, setState] = useState<"saved" | "saving" | "error">("saved");
   const [answersTab, setAnswersTab] = useState<"answers" | "waiting">(props.waiting > 0 ? "waiting" : "answers");
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +154,27 @@ export function SettingsView(props: {
   );
 
   const setEducation = (education: Education[]) => set("background", "education", education);
+
+  /** Takes in what the resume reader changed on the server, so autosave doesn't write old values back. */
+  function applyBackground(background: ApplicationProfile["background"]) {
+    setApp((prev) => ({ ...prev, background }));
+    const years = Number.parseFloat(background.yearsExperience);
+    if (Number.isFinite(years)) setSearch((prev) => ({ ...prev, yearsExperience: years }));
+  }
+
+  /** After an upload, the server reads the new resume in the background; picks the result up when it lands. */
+  async function awaitResumeReading(since: number) {
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 5000));
+      const res = await fetch("/api/resume/profile").catch(() => null);
+      const data = res?.ok ? ((await res.json()) as { profile?: ResumeProfile; readAt?: string; background: ApplicationProfile["background"] | null }) : null;
+      if (data?.profile && data.readAt && new Date(data.readAt).getTime() >= since) {
+        setResumeProfile({ profile: data.profile, readAt: data.readAt });
+        if (data.background) applyBackground(data.background);
+        return;
+      }
+    }
+  }
   const toggleDoc = (key: keyof App["documents"], value: boolean) => {
     dirty.current = true;
     setApp((prev) => ({ ...prev, documents: { ...prev.documents, [key]: value } }));
@@ -197,6 +222,7 @@ export function SettingsView(props: {
                 dirty.current = true;
                 setSearch((p) => ({ ...p, coreSkills: merge(p.coreSkills, s.coreSkills), secondarySkills: merge(p.secondarySkills, s.secondarySkills) }));
                 setApp((prev) => fillFromResume(prev, s));
+                void awaitResumeReading(Date.now() - 1000);
               }}
             />
             <Block title="Contact" hint="Used on every application form.">
@@ -238,7 +264,7 @@ export function SettingsView(props: {
                 {text("background", "currentTitle", "Current title")}
                 {text("background", "currentEmployer", "Current employer")}
                 {text("background", "currentStart", "Started", { placeholder: "July 2025" })}
-                {text("background", "yearsExperience", "Years of experience", { placeholder: "4.5" })}
+                {text("background", "yearsExperience", "Years of experience", { placeholder: "4.5", hint: resumeProfile ? "Counted from the work history in Resume details; edit your roles there to change it." : undefined })}
               </Grid>
               <div>
                 <label className="label" htmlFor="coreSkills">Core skills</label>
@@ -295,6 +321,10 @@ export function SettingsView(props: {
               </div>
             </Block>
           </>
+        )}
+
+        {section === "resume" && (
+          <ResumeDetails key={resumeProfile?.readAt ?? "none"} initial={resumeProfile} hasResume={props.hasResume} onApplied={applyBackground} />
         )}
 
         {section === "eligibility" && (

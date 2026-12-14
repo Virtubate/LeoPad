@@ -8,6 +8,7 @@ import { encryptionProblem } from "@/lib/crypto";
 import { getEmailAccount } from "@/lib/inbox";
 import { EMPTY_PROFILE } from "@/lib/profile";
 import { getProfile, hasAiConsent } from "@/lib/profiles-store";
+import { getResumeProfile } from "@/lib/resume-reading";
 import { prefillApplication } from "@/lib/settings";
 import { AiConsentToggle } from "@/components/AiConsent";
 import { ApplicationEmail, AutoApplySettings } from "@/components/AutoApplySettings";
@@ -17,7 +18,7 @@ import { SettingsView } from "@/components/SettingsView";
 export default async function SettingsPage() {
   const user = await requireUser();
   const problem = encryptionProblem();
-  const [search, saved, questions, bank, account, applySettings, consented] = await Promise.all([
+  const [search, saved, questions, bank, account, applySettings, consented, resumeProfile] = await Promise.all([
     getProfile(user.id),
     problem ? null : getApplicationProfile(user.id),
     listQuestions(user.id),
@@ -25,6 +26,7 @@ export default async function SettingsPage() {
     getEmailAccount(user.id),
     getApplySettings(user.id),
     hasAiConsent(user.id),
+    getResumeProfile(user.id),
   ]);
   const applyBlocker = !browserAvailable()
     ? "The browser service isn't set up on this server yet."
@@ -46,6 +48,7 @@ export default async function SettingsPage() {
           search={search?.profile ?? EMPTY_PROFILE}
           application={saved ?? prefillApplication(search?.profile ?? null)}
           hasResume={search?.hasResume ?? false}
+          resumeProfile={resumeProfile}
           autoApply={
             <>
               <AutoApplySettings initial={applySettings} ready={applyBlocker} />

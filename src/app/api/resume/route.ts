@@ -1,8 +1,12 @@
+import { after } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { error, guard, readBody } from "@/lib/http";
 import { saveResumeText } from "@/lib/profiles-store";
 import { extractPdfText, MAX_RESUME_BYTES, suggestFromResume } from "@/lib/resume";
+import { readResume } from "@/lib/resume-reading";
+
+export const maxDuration = 150;
 
 /** The uploaded resume PDF, shown in the browser, for the signed-in user only. */
 export async function GET() {
@@ -44,5 +48,10 @@ export async function POST(request: Request) {
   }
   if (text.trim().length < 50) return error(400, "That PDF has no readable text. Scanned resumes aren't supported yet.");
   await saveResumeText(auth.user.id, text, bytes);
+  const userId = auth.user.id;
+  after(async () => {
+    const result = await readResume(userId);
+    if ("error" in result) console.log("resume reading:", result.error);
+  });
   return Response.json({ suggestions: suggestFromResume(text) });
 }
