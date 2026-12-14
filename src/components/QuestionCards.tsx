@@ -12,6 +12,8 @@ export interface Question {
   label: string;
   options: string[];
   answer: string | null;
+  /** "ai" when LeoPad's AI answered it on a form. */
+  source?: "user" | "ai";
   jobKey: string | null;
   company: string | null;
   title: string | null;
@@ -93,6 +95,7 @@ function SavedAnswers({ questions }: { questions: Question[] }) {
     const hay = `${q.label} ${q.answer ?? ""} ${q.company ?? ""}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+  const aiCount = questions.filter((q) => q.source === "ai").length;
   const changed = questions
     .filter((q) => q.id in values && values[q.id].trim() !== q.answer)
     .map((q) => ({ id: q.id, answer: values[q.id].trim() || null }));
@@ -112,7 +115,9 @@ function SavedAnswers({ questions }: { questions: Question[] }) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold">Answers from forms</h3>
-          <p className="text-xs text-slate-500">{questions.length} saved. Reused on any form that asks the same or a very similar question.</p>
+          <p className="text-xs text-slate-500">
+            {questions.length} saved{aiCount ? `, ${aiCount} answered by AI` : ""}. Reused on any form that asks the same or a very similar question.
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {state && <span className={`text-xs ${state.ok ? "text-slate-500" : "text-rose-600"}`}>{state.text}</span>}
@@ -131,7 +136,7 @@ function SavedAnswers({ questions }: { questions: Question[] }) {
         {shown.map((q) => (
           <div key={q.id} className="py-3.5 first:pt-0">
             <Field
-              item={{ target: { id: q.id }, label: fillCompany(q.label, q.company), options: q.options, answer: q.answer ?? "", note: q.company ? `First asked by ${q.company}` : undefined }}
+              item={{ target: { id: q.id }, label: fillCompany(q.label, q.company), options: q.options, answer: q.answer ?? "", note: [q.company && `First asked by ${q.company}`, q.source === "ai" && "answered by AI, change it if it's wrong"].filter(Boolean).join(" · ") || undefined }}
               value={values[q.id] ?? q.answer ?? ""}
               onChange={(v) => {
                 setValues((prev) => ({ ...prev, [q.id]: v }));

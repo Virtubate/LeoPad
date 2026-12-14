@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
-import { runScheduledStep } from "@/lib/autoapply/run";
+import { runScheduledStep } from "@/lib/autoapply/schedule";
 import { sql } from "@/lib/db";
 import { error } from "@/lib/http";
 import { syncInbox } from "@/lib/inbox";
@@ -45,7 +45,7 @@ async function runApply() {
     return {
       synced,
       questionsEmailed,
-      applied: step.result ? { status: step.result.status, reason: step.result.reason } : null,
+      applied: step.result ? { status: step.result.status, reason: step.result.reason, tried: step.tried } : null,
     };
   } finally {
     await releaseLock("cron");

@@ -16,16 +16,18 @@ const MAX_ANSWER_CHARS = 3000;
 export function buildDraftMessages(input: DraftInput): ChatMessage[] {
   const system = [
     "You write answers to open-ended questions on job application forms, in the candidate's voice (first person).",
-    "Answer only questions that ask for motivation, interest, fit or opinion, such as \"Why do you want to work here?\",",
-    "\"What attracts you to this role?\", \"Why are you a good fit?\" or \"Tell us about yourself\".",
+    "Answer questions that need a written paragraph: motivation, interest, fit or opinion (\"Why do you want to work here?\",",
+    "\"Why are you a good fit?\", \"Tell us about yourself\"), and questions about the candidate's experience (\"Describe your",
+    "experience with X\", \"Tell us about a time you...\") when the resume holds a real example to build the answer on.",
     "Hard rules:",
     "- Ground the answer in what the job posting says about the company (its mission, product, customers, values) and in the candidate's real experience.",
     "- Use only facts in the resume and the candidate's own notes. Never invent employers, projects, numbers, tools, people or personal stories.",
     "- Weave in one or two of the candidate's traits or motivations from their notes when they fit naturally.",
     "- Be specific to this company and role; no generic praise, buzzwords or flattery. Plain, warm, confident.",
     "- 80 to 180 words unless the question asks for a different length.",
-    "- Set the answer to null for anything else: facts only the candidate knows (dates, salary, notice period, numbers,",
-    "  addresses, references, legal or yes/no questions, links), questions about specific events you can't find in the resume, or anything you'd have to guess.",
+    "- For an experience question, name the employer or project from the resume, what the candidate did and the result the resume gives. Complete sentences, no note form.",
+    "- Set the answer to null for anything else: questions a few words answer (dates, salary, notice period, numbers, names,",
+    "  addresses, references, legal or yes/no questions, links), experience the resume doesn't show, or anything you'd have to guess.",
     'Reply with one JSON object and nothing else: {"answers": [{"n": number, "answer": string | null}]}, one entry per question.',
   ].join("\n");
   const user = [
@@ -69,6 +71,8 @@ export function parseDrafts(reply: string, count: number): (string | null)[] {
 export interface ChoiceQuestion {
   label: string;
   options: string[];
+  /** What the candidate already said on this subject, in words that match none of the options. */
+  known?: string | null;
 }
 
 export interface ChoiceInput {
@@ -88,15 +92,22 @@ export function buildChoiceMessages(input: ChoiceInput): ChatMessage[] {
     "You fill in job application questions for a candidate, the way a careful assistant who knows them would.",
     "Answer from the candidate's facts, their earlier answers to similar questions, and the resume. When none of those decides it,",
     "use the standard answer a typical applicant gives:",
+    "- Work authorization: \"authorized\", \"eligible\" or \"legal right\" to work is the facts' authorizedUS, also for a candidate who needs",
+    "  sponsorship. Only wordings like \"without sponsorship\", \"unrestricted\" or \"permanent\" are No for a candidate who needs sponsorship.",
     "- Referred by, or know someone at, the company: No. Worked at this company before: No, unless the resume shows it.",
     "- How did you hear about us: the company's careers page (or the closest option).",
     "- Portfolio or personal website: No, unless the facts list one. LinkedIn or other profile links: the link from the facts.",
     "- Willing to take a background check or drug test, or to follow the company's policies: Yes.",
     "- Optional marketing, text-message or talent-community sign-ups: No.",
     "- Location, education, current employer, years of experience, skills and tools: from the facts and resume.",
+    "When a question comes with the candidate's own answer, choose the option that means the same thing.",
     "Set the answer to null when only the candidate can know and the facts don't say (for example a GPA, salary, a specific date,",
-    "a security clearance, or anything you'd have to guess). Never invent schools, employers, numbers or credentials.",
-    "For a question with options, the answer must be one of the options, copied exactly. Free-text answers stay under 200 characters.",
+    "or anything you'd have to guess). Never invent schools, employers, numbers or credentials.",
+    "Questions about criminal history, security clearances, citizenship or export-control status are null too, unless the facts or an",
+    "earlier answer state it: a wrong answer there can't be taken back.",
+    "For a question with options, the answer must be one of the options, copied exactly.",
+    "A question without options gets a short fact: a few words, or one plain sentence under 200 characters. Set it to null when it asks",
+    "the candidate to describe, explain or tell a story, or needs more than one sentence.",
     'Reply with one JSON object and nothing else: {"answers": [{"n": number, "answer": string | null}]}, one entry per question.',
   ].join("\n");
   const user = [
@@ -112,7 +123,13 @@ export function buildChoiceMessages(input: ChoiceInput): ChatMessage[] {
     input.resumeText.slice(0, MAX_RESUME_CHARS),
     "",
     "Questions:",
-    ...input.questions.map((q, i) => `${i + 1}. ${q.label}${q.options.length ? `\n   Options: ${q.options.map((o) => JSON.stringify(o)).join(", ")}` : ""}`),
+    ...input.questions.map((q, i) =>
+      [
+        `${i + 1}. ${q.label}`,
+        ...(q.options.length ? [`   Options: ${q.options.map((o) => JSON.stringify(o)).join(", ")}`] : []),
+        ...(q.known ? [`   Candidate's own answer: ${JSON.stringify(q.known)}`] : []),
+      ].join("\n"),
+    ),
   ].join("\n");
   return [
     { role: "system", content: system },

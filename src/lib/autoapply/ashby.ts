@@ -1,8 +1,8 @@
 import type { Locator, Page } from "playwright-core";
 import type { ApplicationProfile } from "../application-profile";
-import { resolveAnswer, type FormQuestion } from "../answers";
+import type { FormQuestion } from "../answers";
 import { pause, waitForOutcome, watchSolver } from "./captcha";
-import type { FillContext, FillResult, FilledAnswer } from "./greenhouse";
+import { fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
 
 export function ashbyIds(jobKey: string): { board: string; id: string } | null {
   const [source, board, id] = jobKey.split(":");
@@ -25,8 +25,8 @@ const POSTING_QUERY = `query ApiJobPosting($organizationHostedJobsPageName: Stri
   }
 }`;
 
-/** The posting's questions from the same API the Ashby job page uses, or null when the job is gone. */
-export async function ashbyFields(jobKey: string): Promise<AshbyField[] | { error: string }> {
+/** The posting's questions from the same API the Ashby job page uses, or an error when the job is gone. */
+async function ashbyFields(jobKey: string): Promise<AshbyField[] | { error: string }> {
   const ids = ashbyIds(jobKey);
   if (!ids) return { error: "Not an Ashby job." };
   const resp = await fetch("https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting", {
@@ -73,31 +73,20 @@ function locationAnswer(profile: ApplicationProfile): string | null {
   return profile.contact.city ? [profile.contact.city, profile.contact.state].filter(Boolean).join(", ") : null;
 }
 
-/** The answer LeoPad would give a field, or null; files are handled by the form filler. */
-function answerFor(field: AshbyField, profile: ApplicationProfile, savedAnswers: Map<string, string>, company: string): string | null {
-  if (field.type === "Location") return locationAnswer(profile);
-  return resolveAnswer({ label: field.title, options: field.options }, profile, savedAnswers, company);
-}
-
-/** Checks the job's questions before any browser is opened. */
-export async function precheckAshby(
-  jobKey: string,
-  profile: ApplicationProfile,
-  savedAnswers: Map<string, string>,
-  company = "",
-): Promise<{ unanswered: FormQuestion[] } | { error: string }> {
+/** The job's required questions, read before any browser is opened. The location comes from the profile. */
+async function ashbyQuestions(jobKey: string): Promise<{ questions: FormQuestion[] } | { error: string }> {
   const fields = await ashbyFields(jobKey);
   if ("error" in fields) return fields;
-  const unanswered: FormQuestion[] = [];
+  const questions: FormQuestion[] = [];
   for (const field of fields) {
-    if (!field.required) continue;
+    if (!field.required || field.type === "Location") continue;
     if (field.type === "File") {
-      if (field.path !== "_systemfield_resume" && !isCoverLetter(field)) unanswered.push({ label: field.title, options: [] });
+      if (field.path !== "_systemfield_resume" && !isCoverLetter(field)) return unsupported(field.title);
       continue;
     }
-    if (answerFor(field, profile, savedAnswers, company) === null) unanswered.push({ label: field.title, options: field.options });
+    questions.push({ label: field.title, options: field.options });
   }
-  return { unanswered };
+  return { questions };
 }
 
 const CONFIRMED = /thank(s| you) for applying|application (was |has been )?(successfully )?submitted|we('ve| have) received your application/i;
@@ -118,20 +107,12 @@ async function pickOption(page: Page, input: Locator, typed: string, prefer: (op
   return texts[index];
 }
 
-/** Fills an Ashby application form from the profile; submits it when ctx.submit is set. */
-export async function applyAshby(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
+/** Fills an Ashby application form; submits it when ctx.submit is set. */
+async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
   const ids = ashbyIds(jobKey)!;
-  const answers: FilledAnswer[] = [];
-  const unanswered: FormQuestion[] = [];
-  const shot = async () => {
-    const form = page.locator(".ashby-application-form-container, form").first();
-    const target = (await form.isVisible().catch(() => false)) ? form : page;
-    return Buffer.from(await target.screenshot({ type: "jpeg", quality: 70 }));
-  };
-  let formScreenshot: Buffer | null = null;
-  const done = async (status: FillResult["status"], reason: string): Promise<FillResult> => ({
-    status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot,
-  });
+  const report = fillReport(page, ".ashby-application-form-container, form");
+  const { answers, unanswered } = report;
+  const done = report.done.bind(report);
 
   const fields = await ashbyFields(jobKey);
   if ("error" in fields) return done("failed", fields.error);
@@ -158,12 +139,14 @@ export async function applyAshby(page: Page, jobKey: string, ctx: FillContext): 
       } else if (isCoverLetter(field) && field.required) {
         return done("failed", "This form requires a cover letter. Turn on resume tailoring so LeoPad writes one.");
       } else if (field.required) {
-        unanswered.push({ label, options: [] });
+        return done("failed", unsupported(label).error);
       }
       continue;
     }
 
-    const value = answerFor(field, ctx.profile, ctx.savedAnswers, ctx.company);
+    const value = field.type === "Location"
+      ? locationAnswer(ctx.profile)
+      : await ctx.answer({ label, options: field.options }, field.required);
     if (!value) {
       if (field.required) unanswered.push({ label, options: field.options });
       continue;
@@ -192,10 +175,10 @@ export async function applyAshby(page: Page, jobKey: string, ctx: FillContext): 
     else if (field.required) unanswered.push({ label, options: field.options });
   }
 
-  if (unanswered.length) return done("needs_answers", `${unanswered.length} questions your answers don't cover.`);
+  if (unanswered.length) return report.held();
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
-  formScreenshot = await shot().catch(() => null);
+  await report.captureForm();
   await pause(page, 1000, 2000);
   await page.getByRole("button", { name: /submit application/i }).click();
   const outcome = await waitForOutcome(page, solver, {
@@ -204,8 +187,10 @@ export async function applyAshby(page: Page, jobKey: string, ctx: FillContext): 
     rejected: (timeout) => page.getByText(REJECTED).first().waitFor({ timeout }),
   }, 45_000);
   if (outcome === "confirmed" || outcome === "success") return done("submitted", "Ashby confirmed the application.");
-  if (outcome === "captcha") return { ...(await done("failed", "Ashby showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.")), captcha: true };
+  if (outcome === "captcha") return done("failed", "Ashby showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.", true);
   if (outcome === "rejected") return done("failed", "Ashby didn't accept the submission from the automated browser. Apply to this one yourself.");
   const invalid = await page.locator('[aria-invalid="true"], [class*="_error_"]').count();
   return done("failed", invalid ? `The form rejected ${invalid} fields after submitting.` : "Ashby didn't confirm the application.");
 }
+
+export const ashby: FormAdapter = { questions: ashbyQuestions, fill: fillAshby };

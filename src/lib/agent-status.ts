@@ -1,6 +1,6 @@
 import "server-only";
 import { sql } from "./db";
-import { upNext } from "./autoapply/run";
+import { upNext } from "./autoapply/queue";
 import { getApplySettings } from "./autoapply/store";
 import { groupByJob, type OpenQuestion, type WaitingJob } from "./question-groups";
 

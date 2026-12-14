@@ -1,7 +1,7 @@
 import "server-only";
 import { agentStatus } from "./agent-status";
 import { queueDay } from "./apply-top";
-import { upNext } from "./autoapply/run";
+import { upNext } from "./autoapply/queue";
 import { sql } from "./db";
 import { fitStatus } from "./fits";
 import { formSource } from "./form-sources";
@@ -51,7 +51,7 @@ export async function getBacklog(userId: string): Promise<Backlog> {
     }>(
       `select f.job_key, j.title, j.company, j.source, j.url, j.apply_url, f.verdict, f.pinned_at is not null as pinned,
          t.status as last_status, t.reason as last_reason, t.created_at as last_at,
-         greatest(coalesce((select max(q.answered_at) from application_questions q where q.user_id = f.user_id), 'epoch'),
+         greatest(coalesce((select max(q.answered_at) from application_questions q where q.user_id = f.user_id and q.source = 'user'), 'epoch'),
                   coalesce((select p.updated_at from application_profiles p where p.user_id = f.user_id), 'epoch')) as answers_at
        from job_fits f
        join jobs j on j.key = f.job_key and j.active
@@ -59,7 +59,7 @@ export async function getBacklog(userId: string): Promise<Backlog> {
        left join apply_settings s on s.user_id = f.user_id
        left join lateral (
          select t.status, t.reason, t.created_at from apply_attempts t
-         where t.user_id = f.user_id and t.job_key = f.job_key and t.status in ('skipped', 'failed', 'needs_answers')
+         where t.user_id = f.user_id and t.job_key = f.job_key and t.mode = 'submit' and t.status in ('skipped', 'failed', 'needs_answers')
          order by t.created_at desc limit 1
        ) t on true
        where f.user_id = $1 and f.verdict = any($2::text[])

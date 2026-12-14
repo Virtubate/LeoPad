@@ -31,11 +31,25 @@ export async function saveApplicationProfile(userId: string, profile: Applicatio
   );
 }
 
+/** Reads a stored answer, whether it was saved as plain text or encrypted. */
+export function openAnswer(stored: string | null): string | null {
+  if (stored === null || !stored.startsWith("v1.")) return stored;
+  try {
+    return decrypt(stored);
+  } catch {
+    return stored;
+  }
+}
+
+export type AnswerSource = "user" | "ai";
+
 export interface SavedQuestion {
   id: string;
   label: string;
   options: string[];
   answer: string | null;
+  /** Who answered: the user, or the AI filling a form for them. */
+  source: AnswerSource;
   /** The job and employer whose form first asked it. */
   jobKey: string | null;
   company: string | null;
@@ -43,20 +57,53 @@ export interface SavedQuestion {
 }
 
 export async function listQuestions(userId: string): Promise<SavedQuestion[]> {
-  return sql<SavedQuestion>(
-    `select q.id, q.label, q.options, q.answer, q.first_job_key as "jobKey", j.company, j.title from application_questions q
+  const rows = await sql<SavedQuestion>(
+    `select q.id, q.label, q.options, q.answer, q.source, q.first_job_key as "jobKey", j.company, j.title from application_questions q
      left join jobs j on j.key = q.first_job_key
-     where q.user_id = $1 order by q.answer is not null, q.created_at desc limit 200`,
+     where q.user_id = $1 order by q.answer is not null, q.created_at desc limit 300`,
     [userId],
   );
+  return rows.map((r) => ({ ...r, answer: openAnswer(r.answer) }));
 }
 
+/** Every saved answer, keyed by the question's key. */
 export async function savedAnswers(userId: string): Promise<Map<string, string>> {
   const rows = await sql<{ question_key: string; answer: string }>(
     "select question_key, answer from application_questions where user_id = $1 and answer is not null",
     [userId],
   );
-  return new Map(rows.map((r) => [r.question_key, r.answer]));
+  return new Map(rows.map((r) => [r.question_key, openAnswer(r.answer)!]));
+}
+
+/** Recent questions with their answers, as examples of how this user answers forms. */
+export async function answeredExamples(userId: string, limit = 80): Promise<{ question: string; answer: string }[]> {
+  const rows = await sql<{ label: string; answer: string }>(
+    "select label, answer from application_questions where user_id = $1 and answer is not null order by answered_at desc nulls last limit $2",
+    [userId, limit],
+  );
+  return rows.map((r) => ({ question: r.label, answer: openAnswer(r.answer)! }));
+}
+
+/**
+ * Saves an answer the AI gave on a form, so the same question gets the same answer next time and
+ * the user can see and correct it. Never replaces an answer that is already saved.
+ */
+export async function rememberAiAnswer(
+  userId: string,
+  rawLabel: string,
+  options: string[],
+  answer: string,
+  jobKey: string,
+  company?: string,
+): Promise<void> {
+  const label = generalizeLabel(rawLabel, company);
+  await sql(
+    `insert into application_questions (id, user_id, question_key, label, options, answer, answered_at, first_job_key, source)
+     values ($1, $2, $3, $4, $5, $6, now(), $7, 'ai')
+     on conflict (user_id, question_key) do update set answer = excluded.answer, answered_at = now(), source = 'ai'
+       where application_questions.answer is null`,
+    [randomUUID(), userId, questionKey(label), label.slice(0, 500), options.slice(0, MAX_OPTIONS), answer, jobKey],
+  );
 }
 
 /** Enough for a full country list. */
@@ -120,7 +167,7 @@ export async function answerBankQuestion(userId: string, key: string, answer: st
   await sql(
     `insert into application_questions (id, user_id, question_key, label, options, answer, answered_at)
      values ($1, $2, $3, $4, $5, $6, now())
-     on conflict (user_id, question_key) do update set answer = excluded.answer, answered_at = now()`,
+     on conflict (user_id, question_key) do update set answer = excluded.answer, answered_at = now(), source = 'user'`,
     [randomUUID(), userId, key, b.label, b.options, answer],
   );
   return true;
@@ -172,9 +219,10 @@ export async function answerFromReply(userId: string, id: string, replyBody: str
   return answerQuestion(userId, id, answer);
 }
 
+/** Saves the user's own answer to a question (or clears it with null). */
 export async function answerQuestion(userId: string, id: string, answer: string | null): Promise<boolean> {
   const rows = await sql(
-    `update application_questions set answer = $3, answered_at = case when $3::text is null then null else now() end
+    `update application_questions set answer = $3, source = 'user', answered_at = case when $3::text is null then null else now() end
      where id = $1 and user_id = $2 returning id`,
     [id, userId, answer],
   );

@@ -1,5 +1,5 @@
 import "server-only";
-import { answerQuestion } from "./application-store";
+import { answerQuestion, openAnswer } from "./application-store";
 import { signValue, verifySigned } from "./crypto";
 import { sql } from "./db";
 
@@ -42,7 +42,7 @@ export async function digestForToken(token: string): Promise<DigestForm | null> 
   const questions = digest.question_ids
     .map((id) => rows.find((r) => r.id === id))
     .filter((r) => r !== undefined)
-    .map((r) => ({ ...r, label: r.label.replaceAll("[Company]", company ?? "the company") }));
+    .map((r) => ({ ...r, answer: openAnswer(r.answer), label: r.label.replaceAll("[Company]", company ?? "the company") }));
   return {
     userId: digest.user_id,
     digestId,

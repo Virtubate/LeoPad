@@ -1,38 +1,8 @@
 import type { Page } from "playwright-core";
-import type { ApplicationProfile } from "../application-profile";
-import { degreeOption, disciplineOption, resolveAnswer, schoolOption, schoolQueries, type FormQuestion } from "../answers";
+import { degreeOption, disciplineOption, schoolOption, schoolQueries, type FormQuestion } from "../answers";
 import { decodeEntities } from "../text";
 import { pause, waitForOutcome, watchSolver } from "./captcha";
-
-export interface FilledAnswer {
-  label: string;
-  value: string;
-}
-
-export interface FillResult {
-  status: "submitted" | "dry_run" | "needs_answers" | "failed";
-  reason: string;
-  answers: FilledAnswer[];
-  unanswered: FormQuestion[];
-  screenshot: Buffer | null;
-  /** The whole filled form, taken just before Submit is clicked. */
-  formScreenshot?: Buffer | null;
-  /** A captcha challenge stopped the submission, so the form was never sent. */
-  captcha?: boolean;
-}
-
-export interface FillContext {
-  profile: ApplicationProfile;
-  savedAnswers: Map<string, string>;
-  company: string;
-  /** When the current job began, for the employment section. */
-  currentStart: { month: string; year: string } | null;
-  resume: { name: string; buffer: Buffer };
-  coverLetter: { name: string; buffer: Buffer } | null;
-  submit: boolean;
-  /** Resolves with the code from the application inbox, or null when none arrives. */
-  getCode: (since: Date) => Promise<string | null>;
-}
+import { fillReport, type FillContext, type FillResult, type FormAdapter } from "./types";
 
 interface ApiQuestion {
   label: string;
@@ -47,16 +17,8 @@ export function greenhouseIds(jobKey: string): { board: string; id: string } | n
 
 const SKIP_FIELDS = new Set(["resume", "resume_text", "cover_letter", "cover_letter_text", "longitude", "latitude"]);
 
-/**
- * Checks the job's questions from Greenhouse's public API before any browser is opened,
- * so a job with a question the profile can't answer costs nothing.
- */
-export async function precheckGreenhouse(
-  jobKey: string,
-  profile: ApplicationProfile,
-  savedAnswers: Map<string, string>,
-  company?: string,
-): Promise<{ unanswered: FormQuestion[] } | { error: string }> {
+/** The job's required questions from Greenhouse's public API, so they can be answered before any browser is opened. */
+async function greenhouseQuestions(jobKey: string): Promise<{ questions: FormQuestion[] } | { error: string }> {
   const ids = greenhouseIds(jobKey);
   if (!ids) return { error: "Not a Greenhouse job." };
   const resp = await fetch(
@@ -81,14 +43,13 @@ export async function precheckGreenhouse(
       fields: [{ name: "demographic", type: "multi_value_single_select", values: q.answer_options ?? [] }],
     })),
   ];
-  const unanswered: FormQuestion[] = [];
+  const questions: FormQuestion[] = [];
   for (const q of all) {
     if (!q.required || q.fields.every((f) => SKIP_FIELDS.has(f.name) || f.type === "input_hidden")) continue;
     const label = decodeEntities(q.label).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    const options = q.fields.flatMap((f) => (f.values ?? []).map((v) => decodeEntities(v.label)));
-    if (resolveAnswer({ label, options }, profile, savedAnswers, company) === null) unanswered.push({ label, options });
+    questions.push({ label, options: q.fields.flatMap((f) => (f.values ?? []).map((v) => decodeEntities(v.label))) });
   }
-  return { unanswered };
+  return { questions };
 }
 
 interface DomField {
@@ -215,20 +176,12 @@ async function fillHistoryField(page: Page, field: DomField, ctx: FillContext): 
 const CONFIRMED = /thank you for (applying|your application|your interest)|application (has been )?(submitted|received)|we('ve| have) received your application/i;
 const CODE_PROMPT = /(security|verification) code/i;
 
-/** Fills a Greenhouse application form from the profile; submits it when ctx.submit is set. */
-export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
+/** Fills a Greenhouse application form; submits it when ctx.submit is set. */
+async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
   const ids = greenhouseIds(jobKey)!;
-  const answers: FilledAnswer[] = [];
-  const unanswered: FormQuestion[] = [];
-  const shot = async () => {
-    const form = page.locator("form#application-form, form").first();
-    const target = (await form.isVisible().catch(() => false)) ? form : page;
-    return Buffer.from(await target.screenshot({ type: "jpeg", quality: 70 }));
-  };
-  let formScreenshot: Buffer | null = null;
-  const done = async (status: FillResult["status"], reason: string): Promise<FillResult> => ({
-    status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot,
-  });
+  const report = fillReport(page, "form#application-form, form");
+  const { answers, unanswered } = report;
+  const done = report.done.bind(report);
 
   const solver = watchSolver(page);
   await page.goto(
@@ -281,7 +234,7 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
         continue;
       }
       if (field.kind === "checkbox-group") {
-        const value = resolveAnswer({ label, options: field.options }, ctx.profile, ctx.savedAnswers, ctx.company);
+        const value = await ctx.answer({ label, options: field.options }, field.required);
         if (value) {
           await page.getByLabel(value, { exact: true }).check();
           answers.push({ label, value });
@@ -291,7 +244,7 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
         continue;
       }
       const options = field.kind === "combobox" ? await comboboxOptions(page, field.id) : [];
-      const value = resolveAnswer({ label, options }, ctx.profile, ctx.savedAnswers, ctx.company);
+      const value = await ctx.answer({ label, options }, field.required);
       if (!value) {
         if (field.required) unanswered.push({ label, options });
         continue;
@@ -306,10 +259,10 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
     }
   }
 
-  if (unanswered.length) return done("needs_answers", `${unanswered.length} questions your answers don't cover.`);
+  if (unanswered.length) return report.held();
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
-  formScreenshot = await shot().catch(() => null);
+  await report.captureForm();
   await pause(page, 1000, 2000);
   const submittedAt = new Date();
   await page.getByRole("button", { name: /submit application/i }).click();
@@ -320,7 +273,7 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
       code: (timeout) => page.getByText(CODE_PROMPT).first().waitFor({ timeout }),
     }, 45_000);
     if (outcome === "url" || outcome === "confirmed") return done("submitted", "Greenhouse confirmed the application.");
-    if (outcome === "captcha") return { ...(await done("failed", "Greenhouse showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.")), captcha: true };
+    if (outcome === "captcha") return done("failed", "Greenhouse showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.", true);
     if (outcome !== "code" || step > 0) break;
     const code = await ctx.getCode(submittedAt);
     if (!code) return done("failed", "Greenhouse asked for an email security code and none arrived in the application inbox.");
@@ -337,3 +290,5 @@ export async function applyGreenhouse(page: Page, jobKey: string, ctx: FillConte
   const invalid = await page.locator('[aria-invalid="true"]').count();
   return done("failed", invalid ? `The form rejected ${invalid} fields after submitting.` : "Greenhouse didn't confirm the application.");
 }
+
+export const greenhouse: FormAdapter = { questions: greenhouseQuestions, fill: fillGreenhouse };

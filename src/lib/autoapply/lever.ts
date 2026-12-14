@@ -1,9 +1,9 @@
 import type { Page } from "playwright-core";
 import type { ApplicationProfile } from "../application-profile";
-import { resolveAnswer, type FormQuestion } from "../answers";
+import type { FormQuestion } from "../answers";
 import { decodeEntities } from "../text";
 import { pause, waitForOutcome, watchSolver } from "./captcha";
-import type { FillContext, FillResult, FilledAnswer } from "./greenhouse";
+import { fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
 
 export function leverIds(jobKey: string): { board: string; id: string } | null {
   const [source, board, id] = jobKey.split(":");
@@ -42,18 +42,8 @@ export function cardQuestions(cards: Card[]): LeverQuestion[] {
 
 const ANSWERABLE = new Set(["multiple-choice", "multiple-select", "dropdown", "text", "textarea"]);
 
-function answerFor(q: LeverQuestion, profile: ApplicationProfile, savedAnswers: Map<string, string>, company: string): string | null {
-  if (!ANSWERABLE.has(q.type)) return null;
-  return resolveAnswer({ label: q.label, options: q.options }, profile, savedAnswers, company);
-}
-
-/** Checks the posting's custom questions before any browser is opened. */
-export async function precheckLever(
-  jobKey: string,
-  profile: ApplicationProfile,
-  savedAnswers: Map<string, string>,
-  company = "",
-): Promise<{ unanswered: FormQuestion[] } | { error: string }> {
+/** The posting's required custom questions, read before any browser is opened. */
+async function leverQuestions(jobKey: string): Promise<{ questions: FormQuestion[] } | { error: string }> {
   const ids = leverIds(jobKey);
   if (!ids) return { error: "Not a Lever job." };
   const resp = await fetch(applyUrl(ids), { signal: AbortSignal.timeout(20_000) });
@@ -70,10 +60,10 @@ export async function precheckLever(
       return { error: "Couldn't read this Lever form." };
     }
   }
-  const unanswered = cardQuestions(cards)
-    .filter((q) => q.required && answerFor(q, profile, savedAnswers, company) === null)
-    .map((q) => ({ label: q.label, options: q.options }));
-  return { unanswered };
+  const required = cardQuestions(cards).filter((q) => q.required);
+  const odd = required.find((q) => !ANSWERABLE.has(q.type));
+  if (odd) return unsupported(odd.label);
+  return { questions: required.map((q) => ({ label: q.label, options: q.options })) };
 }
 
 /** Lever's built-in fields and how the answer rules know them. */
@@ -111,21 +101,15 @@ async function chooseLocation(page: Page, profile: ApplicationProfile): Promise<
   return pick;
 }
 
-/** Fills a Lever application form from the profile; submits it when ctx.submit is set. */
-export async function applyLever(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
+/** Fills a Lever application form; submits it when ctx.submit is set. */
+async function fillLever(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
   const ids = leverIds(jobKey)!;
-  const answers: FilledAnswer[] = [];
-  const unanswered: FormQuestion[] = [];
-  const shot = async () => {
-    const form = page.locator("form#application-form, form").first();
-    const target = (await form.isVisible().catch(() => false)) ? form : page;
-    return Buffer.from(await target.screenshot({ type: "jpeg", quality: 70 }));
-  };
-  let formScreenshot: Buffer | null = null;
-  const done = async (status: FillResult["status"], reason: string): Promise<FillResult> => ({
-    status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot,
-  });
-  const resolve = (label: string, options: string[] = []) => resolveAnswer({ label, options }, ctx.profile, ctx.savedAnswers, ctx.company);
+  const report = fillReport(page, "form#application-form, form");
+  const { answers, unanswered } = report;
+  const done = report.done.bind(report);
+  /** A built-in field is known by its standard name first, then by the label this form gives it. */
+  const builtIn = async (name: string, label: string, required: boolean) =>
+    (await ctx.answer({ label: name, options: [] }, false)) ?? (await ctx.answer({ label, options: [] }, required));
 
   const solver = watchSolver(page);
   await page.goto(applyUrl(ids), { waitUntil: "domcontentloaded", timeout: 45_000 });
@@ -159,7 +143,7 @@ export async function applyLever(page: Page, jobKey: string, ctx: FillContext): 
     if (!(await input.count())) continue;
     const label = (await labelOf(name)) || fallback;
     const required = (await input.getAttribute("required")) !== null;
-    const value = name === "location" ? await chooseLocation(page, ctx.profile) : resolve(fallback) ?? resolve(label);
+    const value = name === "location" ? await chooseLocation(page, ctx.profile) : await builtIn(fallback, label, required);
     if (!value) {
       if (required) unanswered.push({ label, options: [] });
       continue;
@@ -172,11 +156,12 @@ export async function applyLever(page: Page, jobKey: string, ctx: FillContext): 
     const name = (await input.getAttribute("name")) ?? "";
     const site = name.slice(5, -1);
     const label = (await labelOf(name)) || `${site} URL`;
-    const value = resolve(site) ?? resolve(label);
+    const required = (await input.getAttribute("required")) !== null;
+    const value = await builtIn(site, label, required);
     if (value) {
       await input.fill(value);
       answers.push({ label, value });
-    } else if ((await input.getAttribute("required")) !== null) {
+    } else if (required) {
       unanswered.push({ label, options: [] });
     }
   }
@@ -186,7 +171,11 @@ export async function applyLever(page: Page, jobKey: string, ctx: FillContext): 
   );
   for (const q of cardQuestions(cards.map((c) => JSON.parse(c) as Card))) {
     await pause(page);
-    const value = answerFor(q, ctx.profile, ctx.savedAnswers, ctx.company);
+    if (!ANSWERABLE.has(q.type)) {
+      if (q.required) return done("failed", unsupported(q.label).error);
+      continue;
+    }
+    const value = await ctx.answer({ label: q.label, options: q.options }, q.required);
     if (!value) {
       if (q.required) unanswered.push({ label: q.label, options: q.options });
       continue;
@@ -207,19 +196,20 @@ export async function applyLever(page: Page, jobKey: string, ctx: FillContext): 
     const options = (await select.locator("option").evaluateAll((els) =>
       (els as HTMLOptionElement[]).filter((o) => o.value).map((o) => o.textContent?.trim() ?? ""),
     )).filter(Boolean);
-    const value = resolve(label, options);
+    const required = (await select.getAttribute("required")) !== null;
+    const value = await ctx.answer({ label, options }, required);
     if (value) {
       await select.selectOption({ label: value });
       answers.push({ label, value });
-    } else if ((await select.getAttribute("required")) !== null) {
+    } else if (required) {
       unanswered.push({ label, options });
     }
   }
 
-  if (unanswered.length) return done("needs_answers", `${unanswered.length} questions your answers don't cover.`);
+  if (unanswered.length) return report.held();
   if (!ctx.submit) return done("dry_run", "Filled the form without submitting.");
 
-  formScreenshot = await shot().catch(() => null);
+  await report.captureForm();
   await pause(page, 1000, 2000);
   await page.locator("#btn-submit, button[type=submit]").first().click();
   const outcome = await waitForOutcome(page, solver, {
@@ -227,7 +217,9 @@ export async function applyLever(page: Page, jobKey: string, ctx: FillContext): 
     confirmed: (timeout) => page.getByText(/application submitted|thank you for applying/i).first().waitFor({ timeout }),
   }, 45_000);
   if (outcome === "thanks" || outcome === "confirmed") return done("submitted", "Lever confirmed the application.");
-  if (outcome === "captcha") return { ...(await done("failed", "Lever showed a captcha the automated browser couldn't pass. Apply to this one yourself.")), captcha: true };
+  if (outcome === "captcha") return done("failed", "Lever showed a captcha the automated browser couldn't pass. Apply to this one yourself.", true);
   const error = (await page.locator(".error-message:visible, .application-error:visible").first().textContent().catch(() => null))?.trim();
   return done("failed", error ? `Lever said: ${error.slice(0, 200)}` : "Lever didn't confirm the application.");
 }
+
+export const lever: FormAdapter = { questions: leverQuestions, fill: fillLever };

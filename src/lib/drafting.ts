@@ -6,7 +6,7 @@ import { callOpenRouter, openRouterConfig } from "./openrouter";
 import { redactContact } from "./privacy";
 import { getProfile, hasAiConsent } from "./profiles-store";
 import { release, reserve } from "./quota";
-import type { FormQuestion } from "./answers";
+import { answeredExamples } from "./application-store";
 
 /**
  * AI-written answers to a form's open-ended free-text questions ("Why this company?"), keyed by
@@ -67,33 +67,28 @@ export async function answerQuestions(
   userId: string,
   job: { title: string; company: string },
   profile: ApplicationProfile,
-  questions: FormQuestion[],
+  questions: ChoiceQuestion[],
 ): Promise<Map<string, string>> {
   const answered = new Map<string, string>();
   const ai = openRouterConfig("review");
   if (!questions.length || !ai || !(await hasAiConsent(userId))) return answered;
   const [row] = await sql<{ resume_text: string | null }>("select resume_text from profiles where user_id = $1", [userId]);
-  const saved = await sql<{ label: string; answer: string }>(
-    "select label, answer from application_questions where user_id = $1 and answer is not null order by answered_at desc nulls last limit 80",
-    [userId],
-  );
   if (!(await reserve(userId, "answer"))) return answered;
-  const asked: ChoiceQuestion[] = questions.map((q) => ({ label: q.label, options: q.options }));
   try {
     const reply = await callOpenRouter(
       ai.apiKey,
       ai.model,
       buildChoiceMessages({
         facts: candidateFacts(profile),
-        savedAnswers: saved.map((s) => ({ question: s.label, answer: s.answer })),
+        savedAnswers: await answeredExamples(userId),
         resumeText: redactContact(row?.resume_text ?? ""),
         job,
-        questions: asked,
+        questions,
       }),
       { timeoutMs: 60_000, maxTokens: 6000 },
     );
-    parseChoices(reply, asked).forEach((answer, i) => {
-      if (answer) answered.set(asked[i].label, answer);
+    parseChoices(reply, questions).forEach((answer, i) => {
+      if (answer) answered.set(questions[i].label, answer);
     });
   } catch (e) {
     console.error("answering questions failed:", e instanceof Error ? e.message : e);

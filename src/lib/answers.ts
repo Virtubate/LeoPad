@@ -6,7 +6,8 @@ export interface FormQuestion {
   options: string[];
 }
 
-type Rule = [RegExp, (p: ApplicationProfile) => string | YesNo];
+/** "field" rules hold contact details: they answer a field's label ("LinkedIn URL"), never a question that mentions the word. */
+type Rule = [RegExp, (p: ApplicationProfile) => string | YesNo, "field"?];
 
 const yn = (v: YesNo) => v;
 
@@ -16,21 +17,29 @@ function eitherSponsorship(p: ApplicationProfile): YesNo {
   return now === "no" && future === "no" ? "no" : "";
 }
 
+/** "Can you work here without sponsorship?" and "Is your right to work unrestricted?": no for anyone who needs sponsorship. */
+function worksUnsponsored(p: ApplicationProfile): YesNo {
+  const needs = eitherSponsorship(p);
+  if (p.workAuth.authorizedUS === "no" || needs === "yes") return "no";
+  return p.workAuth.authorizedUS === "yes" && needs === "no" ? "yes" : "";
+}
+
 // Order matters: the first matching rule answers, so specific wordings come before general ones.
 const RULES: Rule[] = [
-  [/preferred (first )?name/i, (p) => p.contact.preferredFirstName || p.contact.firstName],
-  [/first name|given name/i, (p) => p.contact.firstName],
-  [/last name|family name|surname/i, (p) => p.contact.lastName],
-  [/^(full )?name$|full name|legal name/i, (p) => `${p.contact.firstName} ${p.contact.lastName}`.trim()],
-  [/e-?mail/i, (p) => p.contact.email],
-  [/phone|mobile/i, (p) => p.contact.phone],
-  [/linkedin/i, (p) => p.links.linkedin],
-  [/github/i, (p) => p.links.github],
-  [/website|portfolio|personal (site|url)/i, (p) => p.links.website],
+  [/preferred (first )?name/i, (p) => p.contact.preferredFirstName || p.contact.firstName, "field"],
+  [/first name|given name/i, (p) => p.contact.firstName, "field"],
+  [/last name|family name|surname/i, (p) => p.contact.lastName, "field"],
+  [/^(full )?name$|full name|legal name/i, (p) => `${p.contact.firstName} ${p.contact.lastName}`.trim(), "field"],
+  [/e-?mail/i, (p) => p.contact.email, "field"],
+  [/phone|mobile/i, (p) => p.contact.phone, "field"],
+  [/linkedin/i, (p) => p.links.linkedin, "field"],
+  [/github/i, (p) => p.links.github, "field"],
+  [/website|portfolio|personal (site|url)/i, (p) => p.links.website, "field"],
+  [/unrestricted (right|authori[sz]ation|permission) to work|without (the need for |needing |requiring |any )?((visa|employer|employment|company|work|immigration) )*sponsor/i, (p) => worksUnsponsored(p)],
   [/^(?!.*\bnow\b)(?!.*current).*future.*sponsor|^(?!.*\bnow\b)(?!.*current).*sponsor.*future/i, (p) => yn(p.workAuth.sponsorshipFuture)],
   [/^(?!.*future)(?=.*(\bnow\b|current)).*sponsor/i, (p) => yn(p.workAuth.sponsorshipNow)],
   [/sponsor/i, (p) => eitherSponsorship(p)],
-  [/(legally )?(authori[sz]ed|eligible|permitted) to work/i, (p) => yn(p.workAuth.authorizedUS)],
+  [/(authori[sz]ed|eligible|permitted|entitled|allowed) to (legally |lawfully )?work|(legal |lawful )?right to work|eligibility to work/i, (p) => yn(p.workAuth.authorizedUS)],
   [/visa|immigration|work (authori[sz]ation )?status|citizenship/i, (p) => p.workAuth.visaStatus],
   [/relocat/i, (p) => yn(p.preferences.relocate)],
   [/salary|compensation|pay expectation/i, (p) => p.preferences.salaryExpectation],
@@ -51,11 +60,19 @@ const RULES: Rule[] = [
   [/disabilit/i, (p) => p.eeo.disability],
   [/^city$|current city/i, (p) => p.contact.city],
   [/^state$|state\/province|province/i, (p) => p.contact.state],
-  [/zip|postal/i, (p) => p.contact.postalCode],
+  [/zip|postal/i, (p) => p.contact.postalCode, "field"],
   [/^country$|country of residence/i, (p) => p.contact.country],
-  [/address/i, (p) => [p.contact.addressLine1, p.contact.addressLine2].filter(Boolean).join(", ")],
+  [/address/i, (p) => [p.contact.addressLine1, p.contact.addressLine2].filter(Boolean).join(", "), "field"],
   [/^location$|where are you (located|based)|current location/i, (p) => [p.contact.city, p.contact.state].filter(Boolean).join(", ")],
 ];
+
+/**
+ * A label that asks something ("Do you have a portfolio separate from LinkedIn?", "Can we text your mobile?")
+ * instead of naming a field to fill in.
+ */
+const ASKS_SOMETHING =
+  /^(do|does|did|are|is|have|has|had|can|could|will|would|were|was|may|should|why|how|describe|tell|explain|if)\b|^please (describe|explain|tell|indicate|confirm)\b/i;
+const isFieldLabel = (label: string) => label.length <= 70 && !ASKS_SOMETHING.test(label);
 
 const DECLINE_WORDS = /decline|don.?t wish|prefer not|not to (say|answer|disclose)|choose not/i;
 
@@ -76,6 +93,7 @@ const AGREEMENT_LABEL =
 const ACCEPTING_OPTION =
   /^(i (hereby )?(agree|accept|acknowledge|understand|confirm|consent|certify|attest|have read|will read)|confirmed?\b|agreed?\b|accept(ed)?\b|acknowledged\b|understood\b)/i;
 const NEGATIVE = /\b(not|don.?t|disagree|decline|refuse|won.?t)\b|^no\b/i;
+const STATES_YES_OR_NO = /^(yes|no)\b|^i (am|do|have|will|would)( not)?\b|^i (don.?t|won.?t)\b/i;
 
 /** The option that accepts a required agreement or acknowledgment, or null when the question isn't one. */
 export function acceptOption(label: string, options: string[]): string | null {
@@ -178,6 +196,23 @@ function formerlyAt(p: ApplicationProfile, company: string | undefined): YesNo {
   return former.some((f) => f === name || f.startsWith(`${name} `) || name.startsWith(`${f} `)) ? "yes" : "no";
 }
 
+const wordsOf = (s: string) =>
+  s.toLowerCase().replace(/\bwon['’]t\b/g, "will not").replace(/\bcan['’]t\b/g, "can not").replace(/n['’]t\b/g, " not")
+    .replace(/[^a-z0-9]+/g, " ").trim().split(" ");
+
+/**
+ * A yes or no against two choices written as sentences that differ only by "not" ("I am authorized
+ * to work" and "I am not authorized to work"): yes is the plain one, no the negated one.
+ */
+function mirrored(answer: "yes" | "no", options: string[]): string | null {
+  const real = options.filter((o) => !DECLINE_WORDS.test(o));
+  if (real.length !== 2) return null;
+  const [short, long] = real.map(wordsOf).sort((x, y) => x.length - y.length);
+  const extra = long.filter((w) => !short.includes(w));
+  if (long.length !== short.length + 1 || extra.length !== 1 || extra[0] !== "not") return null;
+  return real.find((o) => wordsOf(o).includes("not") === (answer === "no")) ?? null;
+}
+
 /** Picks the option that says the same thing as the profile's answer, or null when none does. */
 export function chooseOption(answer: string, options: string[]): string | null {
   const a = answer.trim().toLowerCase();
@@ -186,10 +221,22 @@ export function chooseOption(answer: string, options: string[]): string | null {
   if (exact) return exact;
   const same = SAME_AS[a] && options.find((o) => SAME_AS[a].test(o.trim()));
   if (same) return same;
-  if (a === "yes" || a === "no") return options.find((o) => new RegExp(`^${a}\\b`, "i").test(o.trim())) ?? null;
+  if (a === "yes" || a === "no") {
+    // Several choices that start the same way ("Yes, I live there" and "Yes, I would relocate") need the question read, so AI picks.
+    const starts = options.filter((o) => new RegExp(`^${a}\\b`, "i").test(o.trim()));
+    return starts.length ? (starts.length === 1 ? starts[0] : null) : mirrored(a, options);
+  }
   if (answer === DECLINE) return options.find((o) => DECLINE_WORDS.test(o)) ?? null;
   const contained = options.filter((o) => o.toLowerCase().includes(a) || a.includes(o.trim().toLowerCase()));
-  return contained.length === 1 ? contained[0] : null;
+  if (contained.length === 1) return contained[0];
+  // "I am not a protected veteran" is "I am not a veteran" on another form: among the real choices,
+  // the only one that says no (or the only one that says yes).
+  if (STATES_YES_OR_NO.test(a)) {
+    const real = options.filter((o) => !DECLINE_WORDS.test(o));
+    const same = real.filter((o) => NEGATIVE.test(o) === NEGATIVE.test(a));
+    if (real.length >= 2 && same.length === 1) return same[0];
+  }
+  return null;
 }
 
 const FILLER = new Set(["to", "of", "in", "at", "for", "with", "and", "or", "this", "that", "be", "we", "our", "have", "has", "will", "would", "any", "if", "currently", "company"]);
@@ -216,9 +263,40 @@ export function similarSaved(key: string, savedAnswers: Map<string, string>): st
   return best?.answer ?? null;
 }
 
+interface Candidates {
+  label: string;
+  /** What the profile says, before fitting it to the form's choices. */
+  fromProfile: string | null;
+  /** Whether that came from a contact-detail rule. */
+  field: boolean;
+  /** The user's saved answer to this question or one worded almost the same. */
+  saved: string | null;
+}
+
+function candidates(question: FormQuestion, profile: ApplicationProfile, savedAnswers: Map<string, string>, company?: string): Candidates {
+  const label = question.label.replace(/\s+/g, " ").trim();
+  let fromProfile: string | null = null;
+  let field = false;
+  const general = generalizeLabel(label, company);
+  if (general !== label && /(previously|ever|formerly|before).{0,40}(employed|worked)|(employed|worked).{0,40}(previously|before|in the past)/i.test(label)) {
+    fromProfile = formerlyAt(profile, company);
+  } else if (/in[- ]person|in (the |our |one of our )?office|on-?site|hybrid/i.test(label) && question.options.length) {
+    fromProfile = wantsOffice(profile) || null;
+  } else {
+    for (const [pattern, read, kind] of RULES) {
+      if (!pattern.test(label) || (kind === "field" && !isFieldLabel(label))) continue;
+      fromProfile = read(profile) || null;
+      field = kind === "field";
+      break;
+    }
+  }
+  const saved = savedAnswers.get(questionKey(general)) ?? savedAnswers.get(questionKey(label)) ?? similarSaved(questionKey(general), savedAnswers);
+  return { label, fromProfile, field, saved };
+}
+
 /**
- * Answers one form question from the profile, then from the user's own saved answers.
- * Returns null when neither covers it; auto-apply then skips the job rather than guess.
+ * Answers one form question from the profile, then from the user's own saved answers, without AI.
+ * Voluntary self-identification questions fall back to declining. Returns null when nothing covers it.
  */
 export function resolveAnswer(
   question: FormQuestion,
@@ -226,28 +304,13 @@ export function resolveAnswer(
   savedAnswers: Map<string, string> = new Map(),
   company?: string,
 ): string | null {
-  const label = question.label.replace(/\s+/g, " ").trim();
-  let answer: string | null = null;
-  const general = generalizeLabel(label, company);
-  if (general !== label && /(previously|ever|formerly|before).{0,40}(employed|worked)|(employed|worked).{0,40}(previously|before|in the past)/i.test(label)) {
-    answer = formerlyAt(profile, company);
-  } else if (/in[- ]person|in (the |our |one of our )?office|on-?site|hybrid/i.test(label) && question.options.length) {
-    answer = wantsOffice(profile) || null;
-  } else {
-    for (const [pattern, read] of RULES) {
-      if (pattern.test(label)) {
-        answer = read(profile) || null;
-        break;
-      }
-    }
-  }
-  if (answer === null) {
+  const { label, fromProfile, saved } = candidates(question, profile, savedAnswers, company);
+  if (fromProfile === null) {
     const accepted = acceptOption(label, question.options);
     if (accepted) return accepted;
   }
-  const saved = savedAnswers.get(questionKey(general)) ?? savedAnswers.get(questionKey(label)) ?? similarSaved(questionKey(general), savedAnswers);
   // A profile answer that fits none of the form's choices gives way to the user's answer for this exact question.
-  for (const candidate of [answer, saved]) {
+  for (const candidate of [fromProfile, saved]) {
     if (candidate === null) continue;
     const fitted = question.options.length > 0 ? chooseOption(candidate, question.options) : candidate;
     if (fitted !== null) return fitted;
@@ -256,4 +319,20 @@ export function resolveAnswer(
     return question.options.length ? (question.options.find((o) => DECLINE_WORDS.test(o)) ?? null) : "Prefer not to say";
   }
   return null;
+}
+
+/**
+ * What the candidate has already said on this subject when it fits none of the form's choices
+ * ("F-1 OPT" against "Visa holder"), so the AI can pick the choice that means the same. Never
+ * contact details or self-identification answers.
+ */
+export function knownAnswer(
+  question: FormQuestion,
+  profile: ApplicationProfile,
+  savedAnswers: Map<string, string> = new Map(),
+  company?: string,
+): string | null {
+  const { label, fromProfile, field, saved } = candidates(question, profile, savedAnswers, company);
+  if (VOLUNTARY.test(label)) return null;
+  return (field ? null : fromProfile) ?? saved;
 }
