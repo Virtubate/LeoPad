@@ -3,6 +3,9 @@ import {
   buildMessages,
   acceptableRewording,
   checkWording,
+  keywordCoverage,
+  letterProblems,
+  parseLetterFix,
   parseTailoredDocument,
   resumeHeader,
   sampleTailoring,
@@ -156,9 +159,47 @@ describe("buildMessages", () => {
       job: { title: "Product Analyst", company: "Lambda", description: "Own the backlog." },
     });
     expect(system.content).toMatch(/word for word/);
-    expect(system.content).toMatch(/Reword 3 to 5 bullets/);
+    expect(system.content).toMatch(/Reword 6 to 10 bullets/);
+    expect(system.content).toContain('Start with "Dear Lambda team,"');
     expect(user.content).toContain("Focus role: Product Owner");
     expect(user.content).toContain("120 days to 14");
+  });
+});
+
+describe("keywordCoverage", () => {
+  it("marks the posting terms the tailored resume uses, ignoring the letter", () => {
+    const doc = parseTailoredDocument(JSON.parse(JSON.stringify(reply)).replace('"changes"', '"keywords":["acceptance criteria","Order to Cash","NetSuite"],"missing":["Workday"],"changes"'))!;
+    doc.coverLetter = "I know NetSuite.";
+    expect(keywordCoverage(doc)).toEqual([
+      { term: "acceptance criteria", covered: true },
+      { term: "Order to Cash", covered: true },
+      { term: "NetSuite", covered: false },
+    ]);
+    expect(doc.missing).toEqual(["Workday"]);
+  });
+});
+
+describe("letterProblems", () => {
+  const good = "Dear Lambda team,\n\nI cut invoice recognition time by 88%. Lambda's finance team needs that kind of fix.\n\nSincerely,\nRahul";
+
+  it("passes a direct letter that names the company", () => {
+    expect(letterProblems(good, "Lambda")).toEqual([]);
+  });
+
+  it("flags stock phrases, banned words and a letter that never names the company", () => {
+    const problems = letterProblems("Dear Hiring Team,\n\nI am applying for the role. Your posting asks for SQL. I am passionate about data.\n\nThank you for your time and consideration.", "Lambda");
+    expect(problems).toEqual(expect.arrayContaining([
+      'uses the stock phrase "i am applying"',
+      'uses the stock phrase "your posting"',
+      'uses the stock phrase "thank you for your time"',
+      'uses the word "passionate"',
+      "never names Lambda",
+    ]));
+  });
+
+  it("reads the fixed letter from the reply", () => {
+    expect(parseLetterFix(JSON.stringify({ coverLetter: good }))).toBe(good);
+    expect(parseLetterFix("no json")).toBe("");
   });
 });
 

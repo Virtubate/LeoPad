@@ -78,6 +78,8 @@ export interface AttemptView {
 export interface Tailoring {
   changes: string[];
   edits: { where: string; before: string; after: string }[];
+  keywords?: { term: string; covered: boolean }[];
+  missing?: string[];
 }
 
 export type ProofKind = "confirmation" | "form" | "resume" | "cover-letter";
@@ -107,7 +109,8 @@ export async function listAttempts(userId: string, limit = 40): Promise<AttemptV
     `select t.id, t.job_key, j.title, j.company, j.url, t.mode, t.status, t.reason, t.answers,
             t.screenshot is not null as has_screenshot, t.created_at, t.form_screenshot is not null as has_form,
             coalesce(length(t.resume_pdf), 0) > 0 as has_resume, coalesce(length(t.cover_letter_pdf), 0) > 0 as has_cover,
-            case when d.id is not null then jsonb_build_object('changes', coalesce(d.content->'changes', '[]'), 'edits', coalesce(d.content->'edits', '[]')) end as tailoring
+            case when d.id is not null then jsonb_build_object('changes', coalesce(d.content->'changes', '[]'), 'edits', coalesce(d.content->'edits', '[]'),
+                'keywords', coalesce(d.content->'keywords', '[]'), 'missing', coalesce(d.content->'missing', '[]')) end as tailoring
      from apply_attempts t left join jobs j on j.key = t.job_key
      left join tailored_documents d on d.id = t.tailored_document_id
      where t.user_id = $1 order by t.created_at desc limit $2`,

@@ -5,7 +5,10 @@ import { callOpenRouter, openRouterConfig, OutOfCreditsError } from "./openroute
 import { contactLine, redactContact } from "./privacy";
 import { getProfile, hasAiConsent } from "./profiles-store";
 import { LIMITS, release, reserve } from "./quota";
-import { buildMessages, checkWording, parseTailoredDocument, resumeHeader, sampleTailoring, tailoredHeader, type TailoredDocument } from "./tailor";
+import {
+  buildLetterFixMessages, buildMessages, checkWording, keywordCoverage, letterProblems, parseLetterFix, parseTailoredDocument,
+  resumeHeader, sampleTailoring, tailoredHeader, type TailoredDocument,
+} from "./tailor";
 
 export type TailorResult =
   | { ok: true; id: string; doc: TailoredDocument; model: string }
@@ -38,8 +41,8 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
     try {
       doc = parseTailoredDocument(
         await callOpenRouter(ai.apiKey, model, buildMessages({ ...input, resumeText: redactContact(resumeText) }), {
-          timeoutMs: 110_000,
-          maxTokens: 12_000,
+          timeoutMs: 115_000,
+          maxTokens: 32_000,
         }),
       );
     } catch (e) {
@@ -53,6 +56,18 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
       return fail(502, doc ? "The AI changed too much of your resume, so LeoPad didn't use it. Try again." : failure);
     }
     doc = checked.doc;
+    doc.keywords = keywordCoverage(doc);
+    const problems = doc.coverLetter ? letterProblems(doc.coverLetter, job.company) : [];
+    if (problems.length) {
+      try {
+        const fixed = parseLetterFix(
+          await callOpenRouter(ai.apiKey, model, buildLetterFixMessages(doc.coverLetter, problems, job.company), { timeoutMs: 60_000, maxTokens: 3000 }),
+        );
+        if (fixed && letterProblems(fixed, job.company).length < problems.length) doc.coverLetter = fixed;
+      } catch (e) {
+        console.error("cover letter fix failed:", e instanceof Error ? e.message : e);
+      }
+    }
   } else if (process.env.NODE_ENV !== "production") {
     model = "sample";
     doc = sampleTailoring(input, [...(profile?.coreSkills ?? []), ...(profile?.secondarySkills ?? [])]);

@@ -47,9 +47,9 @@ export async function callOpenRouter(
   const data = await resp.json();
   const choice = data?.choices?.[0];
   const content = choice?.message?.content;
-  if (typeof content !== "string" || !content) {
-    throw new Error(choice?.finish_reason === "length" ? "The model ran out of room before answering" : "OpenRouter returned no content");
-  }
+  // A reply cut off at the token limit can still parse as JSON with its later fields missing.
+  if (choice?.finish_reason === "length") throw new Error("The model ran out of room before finishing its answer");
+  if (typeof content !== "string" || !content) throw new Error("OpenRouter returned no content");
   return content;
 }
 

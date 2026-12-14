@@ -6,6 +6,7 @@ import { useState } from "react";
 import { postJson, safeUrl } from "@/lib/client";
 import type { ResumeEntry, TailoredDocument } from "@/lib/tailor";
 import { ExternalLink } from "lucide-react";
+import { PostingKeywords } from "./ResumeChanges";
 
 interface Version {
   id: string;
@@ -151,6 +152,11 @@ export function TailorView(props: {
                 </div>
                 <p className="hint mt-3">In the print dialog, choose &quot;Save as PDF&quot;.</p>
               </div>
+              {(doc.keywords?.length || doc.missing?.length) ? (
+                <div className="card p-5">
+                  <PostingKeywords keywords={doc.keywords ?? []} missing={doc.missing ?? []} />
+                </div>
+              ) : null}
               {doc.changes.length > 0 && (
                 <div className="card p-5">
                   <h3 className="font-semibold">What changed</h3>

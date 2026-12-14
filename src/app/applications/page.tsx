@@ -19,7 +19,8 @@ export default async function ApplicationsPage() {
      from applications a left join jobs j on j.key = a.job_key
      left join lateral (
        select x.id, x.screenshot, x.form_screenshot, x.resume_pdf, x.cover_letter_pdf,
-              case when d.id is not null then jsonb_build_object('changes', coalesce(d.content->'changes', '[]'), 'edits', coalesce(d.content->'edits', '[]')) end as tailoring
+              case when d.id is not null then jsonb_build_object('changes', coalesce(d.content->'changes', '[]'), 'edits', coalesce(d.content->'edits', '[]'),
+                'keywords', coalesce(d.content->'keywords', '[]'), 'missing', coalesce(d.content->'missing', '[]')) end as tailoring
        from apply_attempts x left join tailored_documents d on d.id = x.tailored_document_id
        where x.user_id = a.user_id and x.job_key = a.job_key and x.status = 'submitted'
        order by x.created_at desc limit 1

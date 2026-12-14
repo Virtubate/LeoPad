@@ -1,7 +1,7 @@
 import { error, guard, readJson } from "@/lib/http";
 import { tailorForJob } from "@/lib/tailoring";
 
-export const maxDuration = 120;
+export const maxDuration = 240;
 
 export async function POST(request: Request) {
   const auth = await guard(request);

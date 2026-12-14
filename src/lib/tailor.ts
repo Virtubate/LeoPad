@@ -45,10 +45,27 @@ export interface TailoredDocument {
   coverLetter: string;
   changes: string[];
   edits?: TailorEdit[];
+  /** The posting's key terms the resume backs, and whether the tailored resume uses each one. */
+  keywords?: PostingKeyword[];
+  /** Important terms in the posting the resume doesn't show; never written into the resume. */
+  missing?: string[];
+}
+
+export interface PostingKeyword {
+  term: string;
+  covered: boolean;
 }
 
 /** Most bullets reworded per resume; the rest stay word for word so it still reads as the candidate's. */
-export const MAX_REWORDED = 5;
+export const MAX_REWORDED = 10;
+
+/** Stock phrases that make a cover letter read as a form letter. */
+export const LETTER_CLICHES = [
+  "i am applying", "i am writing", "i'm writing", "i'm applying", "your posting", "the posting", "this posting",
+  "the role asks", "you also want", "you want someone", "you need someone", "thank you for your time",
+  "thank you for considering", "i would welcome", "i look forward", "hit the ground running", "i believe",
+  "aligns with", "align with", "a great fit", "make an impact", "add value",
+];
 
 /** Words that make writing read as machine-made. Rewordings and cover letters must avoid them. */
 export const BANNED_WORDS = [
@@ -69,15 +86,17 @@ const MAX_JOB_CHARS = 12_000;
 const MAX_RESUME_CHARS = 20_000;
 
 export function buildMessages(input: TailorInput): ChatMessage[] {
+  const company = input.job.company || "Hiring";
   const system = [
-    "You prepare a candidate's own resume for one job application, and write a short cover letter.",
-    "Recruiters reject resumes that read as AI-written, so most of the resume stays in the candidate's own words. Make a few targeted changes where they matter most for this job.",
+    "You tailor a candidate's own resume for one job application, and write their cover letter.",
+    "The goal: a recruiter, and the applicant tracking system that screens for the posting's terms, can see at a glance that this person has done this job's work, described in the posting's own words. Everything must stay true to the resume.",
     "",
-    "What you may change:",
-    "- The tagline (the short line under the name): rewrite it for this job, in the same style and length as the original, using only roles, skills and domains the resume shows.",
-    "- The summary paragraph, if the resume has one: rewrite it for this job in the same voice as the original (if it has no \"I\", don't add one), same length or shorter, using only facts and numbers from the resume.",
-    `- Reword 3 to ${MAX_REWORDED} bullets in total (fewer only if the posting and resume share almost no work), choosing the ones where the posting's own terms describe work the candidate actually did. Use the posting's words for that same work. Keep every fact, tool, number and result of the original; add nothing new; keep the same length or shorter; start with a past-tense verb like the original. For each reworded bullet, put the original line, copied exactly, in "from".`,
+    "What you change:",
+    "- The tagline (the short line under the name): rewrite it for this job in the same style and about the same length, using the posting's words for roles, skills and domains the resume shows.",
+    "- The summary paragraph, if the resume has one: write it fresh for this job; don't reuse the original's sentences. Open with how the candidate's background meets the core need of this role, then give the two or three results from the resume that matter most here (with their numbers), then the tools and domains the posting names that the resume shows. Same voice as the original (if it has no \"I\", don't add one), at most a fifth longer than the original, only facts and numbers from the resume.",
+    `- Reword 6 to ${MAX_REWORDED} bullets in total (fewer only if the posting and resume share little work), choosing the ones where the posting's terms describe work the candidate actually did. Lead with what this job cares about, and use the posting's exact words for that same work, since screening software matches exact phrases. Keep every fact, tool, number and result of the original; add nothing new; keep about the same length; start with a verb in the same tense as the original. For each reworded bullet, put the original line, copied exactly, in "from".`,
     "- Order: within each job put the lines most relevant to this posting and the focus role first; you may leave out at most one line per job, and only if it has nothing to do with the posting. Within skill groups and lists, put the most relevant first.",
+    "- Keywords: pick 8 to 15 key terms from the posting (skills, tools, methods, domains, worded exactly as the posting words them) that the resume genuinely backs. Each one must appear word for word in the tagline, the summary or a reworded bullet. List them in \"keywords\". In \"missing\", list up to 6 important terms from the posting that the resume does not back; never put those in the resume or the letter.",
     "",
     "What you must keep exactly:",
     "- Every other line, word for word. Only join lines that were wrapped and fix spacing.",
@@ -89,13 +108,18 @@ export function buildMessages(input: TailorInput): ChatMessage[] {
     "Writing rules for everything you write or reword: plain, correct English; short, direct sentences; no dashes used as punctuation; no exclamation marks;",
     `none of these words: ${BANNED_WORDS.join(", ")}.`,
     "",
-    "The cover letter: write it the way the candidate would.",
-    "- 180 to 250 words, three or four short paragraphs. Start with \"Dear Hiring Team,\" and end with \"Sincerely,\" and the candidate's name on the next line.",
-    "- Name two or three specific things the posting asks for and answer each with a specific fact from the resume, using the resume's numbers exactly.",
-    "- No lists. Only claim what the resume supports, and don't point out tools or skills the candidate lacks.",
+    "The cover letter: a short, direct note from the candidate to the hiring manager, in the candidate's voice.",
+    `- 150 to 220 words in three short paragraphs. Start with "Dear ${company} team," and end with "Sincerely," and the candidate's name on the next line.`,
+    "- First paragraph: open with the candidate's single strongest result for this job, with its number, said plainly. Then tie it to what this team is trying to do, as the posting describes it: its product, its customers, its mission, or the problem this role exists to solve.",
+    "- Second paragraph: one or two more proofs, each a short story (the situation, what the candidate did, the result with its number), chosen for what this team needs. Talk about the work and the company, never about the posting or its requirements list.",
+    "- Third paragraph: one specific, true reason this company or team appeals, taken only from facts in the posting, and what the candidate would take on first. End with one plain sentence about talking further.",
+    "- Sound like a capable person writing an email: contractions are fine, mix short and longer sentences, no lists, don't summarize the resume, don't restate the job title as the opening.",
+    `- Never use these phrases: ${LETTER_CLICHES.join(", ")}. Don't open with the candidate's current employer.`,
+    "- Only claim what the resume supports, using its numbers exactly, and don't point out tools or skills the candidate lacks.",
     "",
     "Reply with one JSON object and nothing else:",
-    '{"tagline": string, "sections": [{"title": string, "paragraphs": string[], "entries": [Entry], "roles": [{"title": string, "dates": string, "subtitle": string, "entries": [Entry]}]}],',
+    '{"keywords": string[], "missing": string[], "tagline": string,',
+    ' "sections": [{"title": string, "paragraphs": string[], "entries": [Entry], "roles": [{"title": string, "dates": string, "subtitle": string, "entries": [Entry]}]}],',
     ' "coverLetter": string (paragraphs separated by blank lines), "changes": string[] (2-4 short notes on what you changed and why)}',
     'Entry is {"lead": string, "text": string, "date": string, "bullet": boolean, "from": string}: "date" is a year or date printed at the end of the line (certifications), "bullet" is whether the resume shows it as a bullet, "from" is the original line when you reworded it and "" otherwise.',
     "Use paragraphs for prose (a summary), entries for skill groups and plain lists, roles for jobs and degrees. Leave unused keys as empty arrays.",
@@ -169,7 +193,66 @@ export function parseTailoredDocument(reply: string): TailoredDocument | null {
     sections,
     coverLetter: typeof raw.coverLetter === "string" ? plainLetter(raw.coverLetter.slice(0, 4000)) : "",
     changes: Array.isArray(raw.changes) ? raw.changes.map((c) => str(c, 300)).filter(Boolean).slice(0, 6) : [],
+    keywords: terms(raw.keywords, 20).map((term) => ({ term, covered: false })),
+    missing: terms(raw.missing, 8),
   };
+}
+
+/** A list of terms, given as strings or as objects like {"term": ...}. */
+function terms(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const text = (v: unknown) => {
+    if (!v || typeof v !== "object") return str(v, 60);
+    const o = v as Record<string, unknown>;
+    return str(o.term ?? o.keyword ?? o.text ?? o.name, 60);
+  };
+  return [...new Set(value.map(text).filter(Boolean))].slice(0, max);
+}
+
+/** Marks which posting keywords the tailored resume (not the letter) actually uses. */
+export function keywordCoverage(doc: TailoredDocument): PostingKeyword[] {
+  const text = normalize(documentText({ ...doc, coverLetter: "" }));
+  return (doc.keywords ?? []).map(({ term }) => ({ term, covered: containsTerm(text, term) }));
+}
+
+/** What makes a cover letter read as a form letter; empty when it's fine. */
+export function letterProblems(letter: string, company: string): string[] {
+  const lower = letter.toLowerCase().replace(/[’]/g, "'");
+  const problems = LETTER_CLICHES.filter((p) => lower.includes(p)).map((p) => `uses the stock phrase "${p}"`);
+  problems.push(...BANNED_WORDS.filter((w) => ` ${lower.replace(/[^a-z0-9' -]/g, " ")} `.includes(` ${w} `)).map((w) => `uses the word "${w}"`));
+  if (company && !lower.includes(company.toLowerCase())) problems.push(`never names ${company}`);
+  const words = letter.split(/\s+/).filter(Boolean).length;
+  if (words > 260) problems.push(`is ${words} words; keep it under 220`);
+  return problems;
+}
+
+/** Asks for the same letter with its problems fixed, using only what it already says. */
+export function buildLetterFixMessages(letter: string, problems: string[], company: string): ChatMessage[] {
+  return [
+    {
+      role: "system",
+      content: [
+        "You revise a candidate's cover letter. Fix every listed problem and change nothing else that works.",
+        "Use only facts and numbers already in the letter. Keep it 150 to 220 words in three short paragraphs, in the candidate's voice,",
+        `opening with "Dear ${company || "Hiring"} team," and ending with "Sincerely," and the name. No dashes as punctuation, no exclamation marks,`,
+        `none of these phrases: ${LETTER_CLICHES.join(", ")}.`,
+        'Reply with one JSON object and nothing else: {"coverLetter": string (paragraphs separated by blank lines)}',
+      ].join("\n"),
+    },
+    { role: "user", content: `Problems:\n${problems.map((p) => `- ${p}`).join("\n")}\n\nLetter:\n${letter}` },
+  ];
+}
+
+export function parseLetterFix(reply: string): string {
+  const start = reply.indexOf("{");
+  const end = reply.lastIndexOf("}");
+  if (start === -1 || end <= start) return "";
+  try {
+    const raw = JSON.parse(reply.slice(start, end + 1));
+    return typeof raw.coverLetter === "string" ? plainLetter(raw.coverLetter.slice(0, 4000)) : "";
+  } catch {
+    return "";
+  }
 }
 
 /** Dashes as punctuation are the most common tell of machine-written text. */
@@ -238,7 +321,7 @@ export function checkWording(doc: TailoredDocument, resumeText: string): { doc: 
       title: s.title,
       paragraphs: s.paragraphs.filter((p) => {
         if (found(p)) return (kept++, true);
-        const ok = p.length <= 900 && !usesBannedWord(p) && !/[—–]/.test(p) && [...numbersIn(p)].every((n) => resumeNumbers.has(n));
+        const ok = p.length <= 1200 && !usesBannedWord(p) && !/[—–]/.test(p) && [...numbersIn(p)].every((n) => resumeNumbers.has(n));
         if (ok) edits.push({ where: s.title || "Summary", before: sectionText(resumeText, s.title), after: p });
         else removed++;
         return ok;

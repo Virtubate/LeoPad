@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { Tailoring } from "@/lib/autoapply/store";
 
@@ -17,6 +17,7 @@ export function ResumeChanges({ tailoring }: { tailoring: Tailoring | null }) {
       </button>
       {open && (
         <div className="mt-2 space-y-3 rounded-xl border border-slate-200 bg-white p-3 font-normal">
+          <PostingKeywords keywords={tailoring.keywords ?? []} missing={tailoring.missing ?? []} />
           {tailoring.changes.length > 0 && (
             <ul className="list-disc space-y-1 pl-4 text-slate-600">
               {tailoring.changes.map((c, i) => <li key={i}>{c}</li>)}
@@ -29,6 +30,43 @@ export function ResumeChanges({ tailoring }: { tailoring: Tailoring | null }) {
               <p className="mt-0.5 rounded bg-amber-50 px-1.5 py-1 text-slate-900">{e.after}</p>
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The posting's key terms the tailored resume uses, and the ones the resume doesn't back. */
+export function PostingKeywords({ keywords, missing }: { keywords: { term: string; covered: boolean }[]; missing: string[] }) {
+  if (!keywords.length && !missing.length) return null;
+  const used = keywords.filter((k) => k.covered);
+  return (
+    <div className="space-y-2 text-sm">
+      {keywords.length > 0 && (
+        <div>
+          <p className="eyebrow mb-1">Posting keywords in the resume · {used.length} of {keywords.length}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {keywords.map((k) => (
+              <span
+                key={k.term}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${k.covered ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-500"}`}
+              >
+                {k.covered && <Check className="h-3 w-3" />}
+                {k.term}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {missing.length > 0 && (
+        <div>
+          <p className="eyebrow mb-1">Asked for, not in your resume</p>
+          <div className="flex flex-wrap gap-1.5">
+            {missing.map((m) => (
+              <span key={m} className="rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-xs text-slate-500">{m}</span>
+            ))}
+          </div>
+          <p className="hint mt-1">If you have done these, add them to your resume so future applications can use them.</p>
         </div>
       )}
     </div>
