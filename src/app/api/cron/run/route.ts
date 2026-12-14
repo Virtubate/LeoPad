@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { error } from "@/lib/http";
 import { syncInbox } from "@/lib/inbox";
 import { acquireLock, releaseLock } from "@/lib/locks";
+import { runMaintenance } from "@/lib/maintenance";
 import { sendQuestionEmails } from "@/lib/notify";
 import { discover } from "@/lib/pipeline";
 
@@ -28,7 +29,7 @@ async function runDiscover() {
   }
 }
 
-/** Syncs every inbox, emails new questions, then sends at most one application. */
+/** Syncs every inbox, emails new questions, tidies up, then sends at most one application. */
 async function runApply() {
   if (!(await acquireLock("cron", 290))) return { skipped: "already running" };
   try {
@@ -41,8 +42,10 @@ async function runApply() {
       await syncInbox(a.user_id).then(() => synced++, () => undefined);
       questionsEmailed += await sendQuestionEmails(a.user_id).catch(() => 0);
     }
+    const maintenance = await runMaintenance().catch(() => null);
     const step = await runScheduledStep();
     return {
+      ...maintenance,
       synced,
       questionsEmailed,
       applied: step.result ? { status: step.result.status, reason: step.result.reason, tried: step.tried } : null,

@@ -31,6 +31,21 @@ export async function saveApplicationProfile(userId: string, profile: Applicatio
   );
 }
 
+/** Saved answers are encrypted at rest, like the profile. */
+const sealAnswer = (answer: string | null): string | null => (answer === null ? null : encrypt(answer));
+
+/** Encrypts answers that were saved before answers were encrypted at rest. Returns how many it sealed. */
+export async function sealLegacyAnswers(limit = 500): Promise<number> {
+  const rows = await sql<{ id: string; answer: string }>(
+    "select id, answer from application_questions where answer is not null and answer not like 'v1.%' limit $1",
+    [limit],
+  );
+  for (const row of rows) {
+    await sql("update application_questions set answer = $2 where id = $1 and answer = $3", [row.id, encrypt(row.answer), row.answer]);
+  }
+  return rows.length;
+}
+
 /** Reads a stored answer, whether it was saved as plain text or encrypted. */
 export function openAnswer(stored: string | null): string | null {
   if (stored === null || !stored.startsWith("v1.")) return stored;
@@ -102,7 +117,7 @@ export async function rememberAiAnswer(
      values ($1, $2, $3, $4, $5, $6, now(), $7, 'ai')
      on conflict (user_id, question_key) do update set answer = excluded.answer, answered_at = now(), source = 'ai'
        where application_questions.answer is null`,
-    [randomUUID(), userId, questionKey(label), label.slice(0, 500), options.slice(0, MAX_OPTIONS), answer, jobKey],
+    [randomUUID(), userId, questionKey(label), label.slice(0, 500), options.slice(0, MAX_OPTIONS), sealAnswer(answer), jobKey],
   );
 }
 
@@ -168,7 +183,7 @@ export async function answerBankQuestion(userId: string, key: string, answer: st
     `insert into application_questions (id, user_id, question_key, label, options, answer, answered_at)
      values ($1, $2, $3, $4, $5, $6, now())
      on conflict (user_id, question_key) do update set answer = excluded.answer, answered_at = now(), source = 'user'`,
-    [randomUUID(), userId, key, b.label, b.options, answer],
+    [randomUUID(), userId, key, b.label, b.options, sealAnswer(answer)],
   );
   return true;
 }
@@ -224,7 +239,7 @@ export async function answerQuestion(userId: string, id: string, answer: string 
   const rows = await sql(
     `update application_questions set answer = $3, source = 'user', answered_at = case when $3::text is null then null else now() end
      where id = $1 and user_id = $2 returning id`,
-    [id, userId, answer],
+    [id, userId, sealAnswer(answer)],
   );
   return rows.length > 0;
 }

@@ -9,6 +9,13 @@ const SESSION_COOKIE = "leopad_session";
 const SESSION_DAYS = 30;
 const MAX_FAILED_LOGINS = 8;
 const LOCKOUT_MINUTES = 15;
+let noAccountHash: Promise<string> | null = null;
+
+/** Does the work of a password check when no account matches, so a sign-in takes as long for an unknown email as for a wrong password. */
+async function spendPasswordCheck(password: string): Promise<void> {
+  noAccountHash ??= hashPassword(randomBytes(24).toString("base64url"));
+  await verifyPassword(password, await noAccountHash);
+}
 
 export interface User {
   id: string;
@@ -68,7 +75,10 @@ export async function signIn(email: string, password: string): Promise<{ error?:
     [normalized],
   );
   const generic = { error: "That email and password don't match." };
-  if (!user) return generic;
+  if (!user) {
+    await spendPasswordCheck(password);
+    return generic;
+  }
   if (user.locked_until && new Date(user.locked_until) > new Date()) {
     return { error: `Too many attempts. Try again in ${LOCKOUT_MINUTES} minutes.` };
   }
