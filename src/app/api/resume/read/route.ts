@@ -1,5 +1,5 @@
-import { error, guard } from "@/lib/http";
-import { readResume } from "@/lib/resume-reading";
+import { error, guard } from "@/lib/core/http";
+import { readResume } from "@/lib/profile/resume-reading";
 
 export const maxDuration = 150;
 

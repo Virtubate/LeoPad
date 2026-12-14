@@ -1,5 +1,5 @@
-import { guard } from "@/lib/http";
-import { disconnectEmail } from "@/lib/inbox";
+import { guard } from "@/lib/core/http";
+import { disconnectEmail } from "@/lib/inbox/inbox";
 
 export async function POST(request: Request) {
   const auth = await guard(request);

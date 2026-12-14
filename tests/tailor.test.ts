@@ -11,7 +11,7 @@ import {
   sampleTailoring,
   tailoredHeader,
   unverifiedNumbers,
-} from "@/lib/tailor";
+} from "@/lib/documents/tailor";
 
 const RESUME = `RAHUL MUTHAVARAPU
 FINANCE SYSTEMS | AI AGENTS

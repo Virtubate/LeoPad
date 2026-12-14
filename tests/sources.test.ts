@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAshby, parseGreenhouse, parseLever } from "@/lib/sources";
+import { parseAshby, parseGreenhouse, parseLever } from "@/lib/jobs/sources";
 
 describe("parsers", () => {
   it("unescapes Greenhouse content", () => {

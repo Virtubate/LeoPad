@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { postJson } from "@/lib/client";
+import { postJson } from "@/lib/core/client";
 import { ChevronRight, Search } from "lucide-react";
-import { fillCompany, groupByJob, type WaitingJob } from "@/lib/question-groups";
+import { fillCompany, groupByJob, type WaitingJob } from "@/lib/answers/question-groups";
 import { CompanyAvatar } from "./CompanyAvatar";
 
 export interface Question {

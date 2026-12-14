@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import type { AgentStatus } from "@/lib/agent-status";
-import { postJson } from "@/lib/client";
+import type { AgentStatus } from "@/lib/agent/status";
+import { postJson } from "@/lib/core/client";
 import { CompanyAvatar } from "./CompanyAvatar";
 import { CompanyQuestionCard, CountBadge } from "./QuestionCards";
 import { ArrowRight, ArrowUp, Check, X } from "lucide-react";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFitMessages, buildScreenMessages, parseFitReview, parseScreen, requirementSentences, sampleFitReview, verdictFor } from "@/lib/fit";
+import { buildFitMessages, buildScreenMessages, parseFitReview, parseScreen, requirementSentences, sampleFitReview, verdictFor } from "@/lib/matching/fit";
 
 const JOB = {
   title: "Sr. Analyst Business Systems",

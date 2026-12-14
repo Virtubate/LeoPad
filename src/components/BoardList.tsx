@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { timeAgo } from "@/lib/client";
+import { timeAgo } from "@/lib/core/client";
 import { CompanyAvatar } from "./CompanyAvatar";
 
 interface Board {

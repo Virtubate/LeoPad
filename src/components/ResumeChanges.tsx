@@ -2,7 +2,7 @@
 
 import { Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import type { Tailoring } from "@/lib/autoapply/store";
+import type { Tailoring } from "@/lib/apply/store";
 
 /** What tailoring changed in the resume that was sent: reordering notes and each reworded line, before and after. */
 export function ResumeChanges({ tailoring }: { tailoring: Tailoring | null }) {

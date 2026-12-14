@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { postJson, safeUrl } from "@/lib/client";
-import type { ResumeEntry, TailoredDocument } from "@/lib/tailor";
+import { postJson, safeUrl } from "@/lib/core/client";
+import type { ResumeEntry, TailoredDocument } from "@/lib/documents/tailor";
 import { ExternalLink } from "lucide-react";
 import { PostingKeywords } from "./ResumeChanges";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { logoUrl } from "@/lib/logos";
+import { logoUrl } from "@/lib/jobs/logos";
 
 const COLORS = ["bg-emerald-100 text-emerald-900", "bg-sky-100 text-sky-900", "bg-amber-100 text-amber-900", "bg-rose-100 text-rose-900", "bg-stone-200 text-stone-900", "bg-lime-100 text-lime-900"];
 

@@ -1,5 +1,5 @@
-import { error, guard, readJson } from "@/lib/http";
-import { setAiConsent } from "@/lib/profiles-store";
+import { error, guard, readJson } from "@/lib/core/http";
+import { setAiConsent } from "@/lib/profile/store";
 
 export async function POST(request: Request) {
   const auth = await guard(request);

@@ -1,11 +1,11 @@
-import { requireUser } from "@/lib/auth";
-import { getApplicationProfile } from "@/lib/application-store";
-import { getApplySettings } from "@/lib/autoapply/store";
-import { browserAvailable } from "@/lib/browser";
-import { encryptionProblem } from "@/lib/crypto";
-import { EMPTY_PROFILE } from "@/lib/profile";
-import { getProfile, hasAiConsent } from "@/lib/profiles-store";
-import { prefillApplication } from "@/lib/settings";
+import { requireUser } from "@/lib/core/auth";
+import { getApplicationProfile } from "@/lib/answers/store";
+import { getApplySettings } from "@/lib/apply/store";
+import { browserAvailable } from "@/lib/apply/browser";
+import { encryptionProblem } from "@/lib/core/crypto";
+import { EMPTY_PROFILE } from "@/lib/profile/profile";
+import { getProfile, hasAiConsent } from "@/lib/profile/store";
+import { prefillApplication } from "@/lib/profile/settings";
 import { Onboarding } from "@/components/Onboarding";
 
 export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ step?: string }> }) {

@@ -1,6 +1,6 @@
-import { requireUser } from "@/lib/auth";
-import type { Tailoring } from "@/lib/autoapply/store";
-import { sql } from "@/lib/db";
+import { requireUser } from "@/lib/core/auth";
+import type { Tailoring } from "@/lib/apply/store";
+import { sql } from "@/lib/core/db";
 import { ApplicationsTable, type ApplicationRow } from "@/components/ApplicationsTable";
 
 export default async function ApplicationsPage() {

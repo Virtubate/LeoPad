@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { EMPTY_APPLICATION_PROFILE, questionKey, type ApplicationProfile } from "@/lib/application-profile";
-import { chooseOption, knownAnswer, resolveAnswer } from "@/lib/answers";
+import { EMPTY_APPLICATION_PROFILE, questionKey, type ApplicationProfile } from "@/lib/profile/application-profile";
+import { chooseOption, knownAnswer, resolveAnswer } from "@/lib/answers/rules";
 
 const store = vi.hoisted(() => ({
   saved: new Map<string, string>(),
@@ -10,15 +10,15 @@ const store = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/application-store", () => ({
+vi.mock("@/lib/answers/store", () => ({
   savedAnswers: async () => new Map(store.saved),
   rememberAiAnswer: async (_user: string, label: string, _options: string[], answer: string) => {
     store.remembered.push({ label, answer });
   },
 }));
-vi.mock("@/lib/drafting", () => ({ answerQuestions: store.ai, draftAnswers: store.essays }));
+vi.mock("@/lib/answers/ai", () => ({ answerQuestions: store.ai, draftAnswers: store.essays }));
 
-import { createAnswerEngine } from "@/lib/answer-engine";
+import { createAnswerEngine } from "@/lib/answers/engine";
 
 const profile: ApplicationProfile = {
   ...EMPTY_APPLICATION_PROFILE,

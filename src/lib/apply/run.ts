@@ -1,0 +1,156 @@
+import "server-only";
+import { createAnswerEngine } from "@/lib/answers/engine";
+import { currentRoleStart, parseMonthYear } from "@/lib/answers/rules";
+import { missingAnswers } from "@/lib/profile/application-profile";
+import { getApplicationProfile, recordQuestion } from "@/lib/answers/store";
+import { findDuplicateSubmission, type Status } from "./applications";
+import { browserAvailable, openBrowser } from "./browser";
+import { sql } from "@/lib/core/db";
+import { waitForCode } from "@/lib/inbox/inbox";
+import { acquireLock, releaseLock } from "@/lib/core/locks";
+import { roleKey } from "@/lib/matching/match";
+import { getProfile } from "@/lib/profile/store";
+import { LIMITS, reserve } from "@/lib/core/quota";
+import { markApplied, saveAttempt, type AttemptResult, type JobRow, type Mode } from "./attempts";
+import { documentsFor } from "./documents";
+import { formAdapter } from "@/lib/apply/forms";
+import { conflictReason } from "./rules";
+import type { FillResult } from "@/lib/apply/forms/types";
+
+const held = (count: number) => `${count} ${count === 1 ? "question" : "questions"} only you can answer.`;
+
+/**
+ * Applies to one job for one user and records the attempt. In order: the safety checks, the form's
+ * questions (answered before a browser opens, so a job that needs the user costs nothing), the
+ * documents, then the browser fills and sends the form.
+ */
+export async function applyToJob(
+  userId: string,
+  jobKey: string,
+  mode: Mode,
+  options: { tailor?: boolean } = {},
+): Promise<AttemptResult> {
+  /** This job can't be applied to: recorded, so the queue leaves it alone for a while. */
+  const skip = async (reason: string): Promise<AttemptResult> => {
+    const id = await saveAttempt(userId, jobKey, mode, { status: "skipped", reason });
+    return { id, status: "skipped", reason };
+  };
+  /** Something about the user stops every job, so nothing is held against this one. */
+  const blocked = (reason: string): AttemptResult => ({ id: null, status: "skipped", reason, blocked: true });
+
+  const adapter = formAdapter(jobKey);
+  if (!browserAvailable()) return blocked("The browser service isn't set up yet.");
+  if (!adapter) return { id: null, status: "skipped", reason: "Auto-apply works on Greenhouse, Ashby and Lever jobs." };
+  if (!(await acquireLock(`apply:${userId}`, 600))) return blocked("Another application for you is already running.");
+  try {
+    const [job] = await sql<JobRow>("select key, title, company, url, description, remote, location, active from jobs where key = $1", [jobKey]);
+    if (!job || !job.active) return skip("The job is no longer listed.");
+    const profile = await getApplicationProfile(userId);
+    if (!profile) return blocked("Fill in your Settings first.");
+    const missing = missingAnswers(profile);
+    if (missing.length) return blocked(`Settings is missing: ${missing.join(", ")}.`);
+    const search = (await getProfile(userId))?.profile;
+
+    const existing = await sql<{ job_key: string; role_key: string; status: Status; applied_at: Date | null }>(
+      "select job_key, role_key, status, applied_at from applications where user_id = $1",
+      [userId],
+    );
+    const here = existing.find((e) => e.job_key === jobKey);
+    if (mode === "submit" && here?.applied_at) return skip("You already applied to this job.");
+    if (mode === "submit" && here?.status === "skipped") return skip("You skipped this job.");
+    const duplicate = findDuplicateSubmission(
+      existing.map((e) => ({ jobKey: e.job_key, roleKey: e.role_key, status: e.status, appliedAt: e.applied_at ? new Date(e.applied_at) : null })),
+      jobKey,
+      roleKey(job.company, job.title),
+    );
+    if (mode === "submit" && duplicate) return skip("You already applied to this role under another posting.");
+    const conflict = conflictReason(job, profile, search?.needsSponsorship ?? false);
+    if (conflict) return skip(conflict);
+
+    const form = await adapter.questions(jobKey);
+    if ("error" in form) return skip(form.error);
+    const engine = await createAnswerEngine(userId, job, profile);
+    const open = await engine.cover(form.questions);
+    if (open.length) {
+      for (const q of open) await recordQuestion(userId, q.label, q.options, jobKey, job.company);
+      const id = await saveAttempt(userId, jobKey, mode, {
+        status: "needs_answers", reason: `${held(open.length)} LeoPad emailed them to you and added them under Settings, Answers.`,
+      });
+      return { id, status: "needs_answers", reason: "Some questions need your answers first. LeoPad emailed them to you." };
+    }
+
+    const focusRole = search?.targetTitles.find((t) => job.title.toLowerCase().includes(t.toLowerCase())) ?? job.title;
+    const docs = await documentsFor(userId, job, options.tailor ?? profile.documents.tailorResume, focusRole);
+    if (!docs) return blocked("Upload your resume again in Settings so LeoPad has the PDF.");
+    const [{ resume_text: resumeText } = { resume_text: "" }] = await sql<{ resume_text: string }>(
+      "select coalesce(resume_text, '') as resume_text from profiles where user_id = $1",
+      [userId],
+    );
+
+    if (!(await reserve(userId, "browser"))) return blocked(`LeoPad has opened ${LIMITS.browser} application forms for you today. Try again tomorrow.`);
+    // A captcha stops the form before it is sent, so one more try can't apply twice. The retry
+    // goes through a residential proxy, which captchas trust more than a data-center address.
+    let result: FillResult | null = null;
+    let sessionId: string | null = null;
+    for (const retry of [false, true]) {
+      if (retry && !(result?.captcha && mode === "submit" && (await reserve(userId, "browser")))) break;
+      const remote = await openBrowser({ proxies: retry }).catch((e: unknown) => e as Error);
+      if (remote instanceof Error) {
+        if (result) break;
+        const reason = `Couldn't start the browser: ${remote.message.slice(0, 200)}`;
+        const id = await saveAttempt(userId, jobKey, mode, { status: "failed", reason });
+        return { id, status: "failed", reason, usedBrowser: true };
+      }
+      sessionId = remote.sessionId;
+      try {
+        const context = remote.browser.contexts()[0] ?? (await remote.browser.newContext());
+        const page = context.pages()[0] ?? (await context.newPage());
+        await page.setViewportSize({ width: 1280, height: 900 }).catch(() => undefined);
+        result = await adapter.fill(page, jobKey, {
+          profile,
+          answer: engine.answer,
+          currentStart: parseMonthYear(profile.background.currentStart) ?? currentRoleStart(resumeText),
+          resume: docs.resume,
+          coverLetter: profile.documents.coverLetter ? docs.coverLetter : null,
+          submit: mode === "submit",
+          getCode: (since) => waitForCode(userId, since),
+        });
+      } catch (e) {
+        result = { status: "failed", reason: `The browser step failed: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : "unknown error"}`, answers: [], unanswered: [], screenshot: null };
+      } finally {
+        await remote.close();
+      }
+      if (retry) {
+        result = {
+          ...result,
+          reason: result.status === "submitted"
+            ? `${result.reason} It went through on a second try, after a captcha blocked the first.`
+            : result.captcha ? `${result.reason.replace(/\.?$/, "")} (on both tries).` : result.reason,
+        };
+      }
+    }
+    if (!result) throw new Error("unreachable");
+    for (const q of result.unanswered) await recordQuestion(userId, q.label, q.options, jobKey, job.company);
+    if (result.status === "submitted") {
+      await markApplied(userId, job);
+      // Questions this job left open were answered on the form, so they no longer wait on the user.
+      await sql("delete from application_questions where user_id = $1 and first_job_key = $2 and answer is null", [userId, jobKey]);
+    }
+    const sent = (label: string) => result.answers.some((a) => a.label === label);
+    const id = await saveAttempt(userId, jobKey, mode, {
+      status: result.status,
+      reason: result.reason,
+      answers: result.answers.map((a) => (engine.writtenByAi(a.label) ? { ...a, label: `${a.label} (written by AI)` } : a)),
+      screenshot: result.screenshot,
+      session: sessionId,
+      tailoredId: docs.tailoredId,
+      coverLetterAttached: sent("Cover letter"),
+      formScreenshot: result.formScreenshot ?? null,
+      resumePdf: sent("Resume") ? docs.resume.buffer : null,
+      coverLetterPdf: sent("Cover letter") ? docs.coverLetter?.buffer ?? null : null,
+    });
+    return { id, status: result.status, reason: result.reason, usedBrowser: true };
+  } finally {
+    await releaseLock(`apply:${userId}`);
+  }
+}

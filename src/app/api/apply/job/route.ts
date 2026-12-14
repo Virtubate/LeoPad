@@ -1,5 +1,5 @@
-import { applyToJob } from "@/lib/autoapply/run";
-import { error, guard, readJson } from "@/lib/http";
+import { applyToJob } from "@/lib/apply/run";
+import { error, guard, readJson } from "@/lib/core/http";
 
 export const maxDuration = 300;
 

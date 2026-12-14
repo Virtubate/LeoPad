@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseDrafts } from "@/lib/draft-answers";
+import { parseDrafts } from "@/lib/answers/prompts";
 import {
   digestEmail, digestTag, extractReply, isReply, matchOption, parseDigestReply, parseDigestTag, parseQuestionTag, questionTag,
-} from "@/lib/question-mail";
-import { extractPdfText } from "@/lib/resume";
-import { renderCoverLetterPdf } from "@/lib/resume-pdf";
-import type { TailoredDocument } from "@/lib/tailor";
+} from "@/lib/answers/question-mail";
+import { extractPdfText } from "@/lib/profile/resume";
+import { renderCoverLetterPdf } from "@/lib/documents/resume-pdf";
+import type { TailoredDocument } from "@/lib/documents/tailor";
 
 const ID = "3f2b8c1e-9d4a-4c7b-8e2f-1a2b3c4d5e6f";
 

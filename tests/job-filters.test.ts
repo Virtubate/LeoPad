@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { similarSaved } from "@/lib/answers";
-import { jobLevel, jobWorkplace, NO_FILTERS, passesFilters, postedAgo, topPlaces } from "@/lib/job-filters";
-import { companyDomain } from "@/lib/logos";
+import { similarSaved } from "@/lib/answers/rules";
+import { jobLevel, jobWorkplace, NO_FILTERS, passesFilters, postedAgo, topPlaces } from "@/lib/jobs/filters";
+import { companyDomain } from "@/lib/jobs/logos";
 
 const job = { title: "Product Analyst", locations: ["San Diego, CA"], remote: false, years: 3, pay: { min: 110000, max: 140000 }, sponsorship: "unknown" };
 

@@ -1,10 +1,10 @@
-import { missingAnswers, sanitizeApplicationProfile } from "@/lib/application-profile";
-import { saveApplicationProfile } from "@/lib/application-store";
-import { encryptionProblem } from "@/lib/crypto";
-import { error, guard, readJson } from "@/lib/http";
-import { isProfileReady, sanitizeProfile } from "@/lib/profile";
-import { saveProfile } from "@/lib/profiles-store";
-import { syncSearchProfile } from "@/lib/settings";
+import { missingAnswers, sanitizeApplicationProfile } from "@/lib/profile/application-profile";
+import { saveApplicationProfile } from "@/lib/answers/store";
+import { encryptionProblem } from "@/lib/core/crypto";
+import { error, guard, readJson } from "@/lib/core/http";
+import { isProfileReady, sanitizeProfile } from "@/lib/profile/profile";
+import { saveProfile } from "@/lib/profile/store";
+import { syncSearchProfile } from "@/lib/profile/settings";
 
 /**
  * Saves the whole settings page (autosaved as the user types). The search profile is only

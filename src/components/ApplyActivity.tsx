@@ -1,5 +1,5 @@
-import type { AttemptView } from "@/lib/autoapply/store";
-import { safeUrl } from "@/lib/client";
+import type { AttemptView } from "@/lib/apply/store";
+import { safeUrl } from "@/lib/core/client";
 import { ExternalLink } from "lucide-react";
 import { ResumeChanges } from "./ResumeChanges";
 

@@ -1,10 +1,10 @@
-import { runActions } from "@/lib/agent-ask";
-import { buildAskMessages, parseAgentPlan } from "@/lib/agent-commands";
-import { agentStatus } from "@/lib/agent-status";
-import { error, guard, readJson } from "@/lib/http";
-import { callOpenRouter, openRouterConfig, OutOfCreditsError } from "@/lib/openrouter";
-import { getProfile } from "@/lib/profiles-store";
-import { release, reserve } from "@/lib/quota";
+import { runActions } from "@/lib/agent/ask";
+import { buildAskMessages, parseAgentPlan } from "@/lib/agent/commands";
+import { agentStatus } from "@/lib/agent/status";
+import { error, guard, readJson } from "@/lib/core/http";
+import { callOpenRouter, openRouterConfig, OutOfCreditsError } from "@/lib/ai/openrouter";
+import { getProfile } from "@/lib/profile/store";
+import { release, reserve } from "@/lib/core/quota";
 
 export const maxDuration = 300;
 

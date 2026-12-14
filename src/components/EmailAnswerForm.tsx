@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { postJson } from "@/lib/client";
+import { postJson } from "@/lib/core/client";
 import { Field } from "./QuestionCards";
 
 interface Question {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAskMessages, parseAgentPlan } from "@/lib/agent-commands";
+import { buildAskMessages, parseAgentPlan } from "@/lib/agent/commands";
 
 describe("parseAgentPlan", () => {
   it("keeps known actions and clamps their values", () => {

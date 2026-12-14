@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_APPLICATION_PROFILE, missingAnswers } from "@/lib/application-profile";
-import { EMPTY_PROFILE } from "@/lib/profile";
-import { toAddressOptions } from "@/lib/address";
-import { contactFromResume } from "@/lib/resume";
-import { fillFromResume, prefillApplication, salaryNumber, sectionOfMissing, syncSearchProfile } from "@/lib/settings";
+import { EMPTY_APPLICATION_PROFILE, missingAnswers } from "@/lib/profile/application-profile";
+import { EMPTY_PROFILE } from "@/lib/profile/profile";
+import { toAddressOptions } from "@/lib/profile/address";
+import { contactFromResume } from "@/lib/profile/resume";
+import { fillFromResume, prefillApplication, salaryNumber, sectionOfMissing, syncSearchProfile } from "@/lib/profile/settings";
 
 const app = () => structuredClone(EMPTY_APPLICATION_PROFILE);
 

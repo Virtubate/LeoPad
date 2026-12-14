@@ -1,6 +1,6 @@
-import { TOP_COUNT } from "@/lib/apply-top";
-import { startApplying } from "@/lib/apply-now";
-import { error, guard, readJson } from "@/lib/http";
+import { TOP_COUNT } from "@/lib/apply/top";
+import { startApplying } from "@/lib/apply/now";
+import { error, guard, readJson } from "@/lib/core/http";
 
 export const maxDuration = 300;
 

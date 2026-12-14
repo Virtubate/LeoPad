@@ -1,5 +1,5 @@
-import { reviewNextBatch } from "@/lib/fits";
-import { guard } from "@/lib/http";
+import { reviewNextBatch } from "@/lib/matching/fits";
+import { guard } from "@/lib/core/http";
 
 export const maxDuration = 120;
 

@@ -1,6 +1,6 @@
-import { currentUser } from "@/lib/auth";
-import { attemptProof, type ProofKind } from "@/lib/autoapply/store";
-import { error } from "@/lib/http";
+import { currentUser } from "@/lib/core/auth";
+import { attemptProof, type ProofKind } from "@/lib/apply/store";
+import { error } from "@/lib/core/http";
 
 const TYPES: Record<ProofKind, { type: string; file: string }> = {
   confirmation: { type: "image/jpeg", file: "confirmation.jpg" },

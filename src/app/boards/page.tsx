@@ -1,5 +1,5 @@
-import { requireUser } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { requireUser } from "@/lib/core/auth";
+import { sql } from "@/lib/core/db";
 import { BoardList } from "@/components/BoardList";
 
 const SOURCES = [

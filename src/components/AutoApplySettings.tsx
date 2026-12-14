@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { postJson, timeAgo } from "@/lib/client";
+import { postJson, timeAgo } from "@/lib/core/client";
 import { TagInput } from "./TagInput";
 
 interface EmailAccount {

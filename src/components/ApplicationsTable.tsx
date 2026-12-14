@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ComponentProps } from "react";
-import { postJson, safeUrl } from "@/lib/client";
+import { postJson, safeUrl } from "@/lib/core/client";
 import { ProofLinks } from "./ApplyActivity";
 import { CompanyAvatar } from "./CompanyAvatar";
 import { ArrowRight, Pencil } from "lucide-react";

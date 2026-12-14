@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Didact_Gothic, Geist_Mono, Inter } from "next/font/google";
 import Link from "next/link";
-import { agentStatus } from "@/lib/agent-status";
-import { currentUser } from "@/lib/auth";
-import { getProfile } from "@/lib/profiles-store";
+import { agentStatus } from "@/lib/agent/status";
+import { currentUser } from "@/lib/core/auth";
+import { getProfile } from "@/lib/profile/store";
 import { AgentPanel } from "@/components/AgentPanel";
 import { TopBar } from "@/components/TopBar";
 import "./globals.css";

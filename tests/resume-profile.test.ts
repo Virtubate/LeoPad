@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_APPLICATION_PROFILE } from "@/lib/application-profile";
-import { applyResumeProfile, monthYear, parseResumeProfile, yearsOfExperience, type WorkEntry } from "@/lib/resume-profile";
+import { EMPTY_APPLICATION_PROFILE } from "@/lib/profile/application-profile";
+import { applyResumeProfile, monthYear, parseResumeProfile, yearsOfExperience, type WorkEntry } from "@/lib/profile/resume-profile";
 
 const RESUME = `RAHUL MUTHAVARAPU
 Technical Product Analyst July 2025 to Present

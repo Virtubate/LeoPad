@@ -1,5 +1,5 @@
-import { pinFit } from "@/lib/backlog";
-import { error, guard, readJson } from "@/lib/http";
+import { pinFit } from "@/lib/apply/backlog";
+import { error, guard, readJson } from "@/lib/core/http";
 
 /** `{jobKey, pinned: true}` moves a queued job to the front; `pinned: false` puts it back in fit order. */
 export async function POST(request: Request) {

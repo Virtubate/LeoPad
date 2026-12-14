@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { postJson } from "@/lib/client";
+import { postJson } from "@/lib/core/client";
 
 export const AI_DISCLOSURE =
   "LeoPad sends your resume and the job description to OpenRouter, which runs the Grok AI model, to compare them and to tailor your resume. Your email, phone, street address and profile links are removed first. Nothing is sent until you turn this on, and you can turn it off anytime in Settings, Auto-apply.";

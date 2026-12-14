@@ -1,6 +1,6 @@
-import { resumeAfterAnswers } from "@/lib/apply-now";
-import { answerBankQuestion, answerQuestion } from "@/lib/application-store";
-import { error, guard, readJson } from "@/lib/http";
+import { resumeAfterAnswers } from "@/lib/apply/now";
+import { answerBankQuestion, answerQuestion } from "@/lib/answers/store";
+import { error, guard, readJson } from "@/lib/core/http";
 
 export const maxDuration = 300;
 

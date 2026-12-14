@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import type { Backlog, BacklogItem } from "@/lib/backlog";
-import { postJson, safeUrl } from "@/lib/client";
+import type { Backlog, BacklogItem } from "@/lib/apply/backlog";
+import { postJson, safeUrl } from "@/lib/core/client";
 import { CompanyAvatar } from "./CompanyAvatar";
 
 const SITE: Record<string, string> = { greenhouse: "Greenhouse", ashby: "Ashby", lever: "Lever" };

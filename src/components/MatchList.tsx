@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { TOP_COUNT } from "@/lib/apply-top";
-import { postJson, safeUrl } from "@/lib/client";
-import { formSource } from "@/lib/form-sources";
-import { activeFilterCount, LEVELS, NO_FILTERS, passesFilters, postedAgo, topPlaces, WORKPLACES, type JobFilters } from "@/lib/job-filters";
-import type { MatchView } from "@/lib/matches";
+import { TOP_COUNT } from "@/lib/apply/top";
+import { postJson, safeUrl } from "@/lib/core/client";
+import { formSource } from "@/lib/apply/form-sources";
+import { activeFilterCount, LEVELS, NO_FILTERS, passesFilters, postedAgo, topPlaces, WORKPLACES, type JobFilters } from "@/lib/jobs/filters";
+import type { MatchView } from "@/lib/matching/matches";
 import { Bookmark, BookmarkCheck, Check, ExternalLink, FileText, MapPin, Search, Sparkles, X } from "lucide-react";
 import { CompanyAvatar } from "./CompanyAvatar";
 import { FilterMenu, MenuOption } from "./FilterMenu";

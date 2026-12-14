@@ -1,5 +1,5 @@
-import { signIn } from "@/lib/auth";
-import { crossSiteRejection, error, readJson } from "@/lib/http";
+import { signIn } from "@/lib/core/auth";
+import { crossSiteRejection, error, readJson } from "@/lib/core/http";
 
 export async function POST(request: Request) {
   const rejected = crossSiteRejection(request);

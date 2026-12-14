@@ -1,6 +1,6 @@
-import { currentUser } from "@/lib/auth";
-import { attemptScreenshot } from "@/lib/autoapply/store";
-import { error } from "@/lib/http";
+import { currentUser } from "@/lib/core/auth";
+import { attemptScreenshot } from "@/lib/apply/store";
+import { error } from "@/lib/core/http";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await currentUser();

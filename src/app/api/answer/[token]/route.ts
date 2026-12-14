@@ -1,5 +1,5 @@
-import { digestForToken, saveDigestAnswers } from "@/lib/answer-links";
-import { crossSiteRejection, error, readJson } from "@/lib/http";
+import { digestForToken, saveDigestAnswers } from "@/lib/answers/links";
+import { crossSiteRejection, error, readJson } from "@/lib/core/http";
 
 /** Answers from the page a questions email links to; the signed link stands in for a sign-in. */
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {

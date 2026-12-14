@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_APPLICATION_PROFILE, type ApplicationProfile } from "@/lib/application-profile";
-import { chooseOption, resolveAnswer } from "@/lib/answers";
-import { buildChoiceMessages, parseChoices } from "@/lib/draft-answers";
+import { EMPTY_APPLICATION_PROFILE, type ApplicationProfile } from "@/lib/profile/application-profile";
+import { chooseOption, resolveAnswer } from "@/lib/answers/rules";
+import { buildChoiceMessages, parseChoices } from "@/lib/answers/prompts";
 
 const profile = (eeo: Partial<ApplicationProfile["eeo"]> = {}): ApplicationProfile => ({
   ...EMPTY_APPLICATION_PROFILE,

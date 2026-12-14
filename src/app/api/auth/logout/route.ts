@@ -1,5 +1,5 @@
-import { signOut } from "@/lib/auth";
-import { crossSiteRejection } from "@/lib/http";
+import { signOut } from "@/lib/core/auth";
+import { crossSiteRejection } from "@/lib/core/http";
 
 export async function POST(request: Request) {
   const rejected = crossSiteRejection(request);

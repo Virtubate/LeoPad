@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { postJson } from "@/lib/client";
+import { postJson } from "@/lib/core/client";
 
 export function AuthForm() {
   const router = useRouter();

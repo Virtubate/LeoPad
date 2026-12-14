@@ -7,8 +7,8 @@ import {
   questionKey,
   sanitizeApplicationProfile,
   type ApplicationProfile,
-} from "@/lib/application-profile";
-import { acceptOption, chooseOption, currentRoleStart, degreeOption, disciplineOption, parseMonthYear, resolveAnswer, schoolOption, schoolQueries } from "@/lib/answers";
+} from "@/lib/profile/application-profile";
+import { acceptOption, chooseOption, currentRoleStart, degreeOption, disciplineOption, parseMonthYear, resolveAnswer, schoolOption, schoolQueries } from "@/lib/answers/rules";
 
 vi.mock("server-only", () => ({}));
 process.env.LEOPAD_ENCRYPTION_KEY = "test-key-that-is-at-least-thirty-two-characters";
@@ -109,7 +109,7 @@ describe("questionKey", () => {
 
 describe("encryption", () => {
   it("round-trips and detects tampering", async () => {
-    const { decrypt, encrypt } = await import("@/lib/crypto");
+    const { decrypt, encrypt } = await import("@/lib/core/crypto");
     const sealed = encrypt('{"phone":"(619) 555-0100"}');
     expect(sealed).not.toContain("555");
     expect(decrypt(sealed)).toBe('{"phone":"(619) 555-0100"}');
@@ -178,7 +178,7 @@ describe("agreements and company questions", () => {
 
 describe("signed answer links", () => {
   it("accepts its own token and rejects a changed one", async () => {
-    const { signValue, verifySigned } = await import("@/lib/crypto");
+    const { signValue, verifySigned } = await import("@/lib/core/crypto");
     const id = "3f2b8c1e-9d4a-4c7b-8e2f-1a2b3c4d5e6f";
     const token = signValue(id);
     expect(verifySigned(token)).toBe(id);

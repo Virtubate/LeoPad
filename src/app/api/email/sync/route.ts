@@ -1,5 +1,5 @@
-import { error, guard } from "@/lib/http";
-import { getEmailAccount, syncInbox } from "@/lib/inbox";
+import { error, guard } from "@/lib/core/http";
+import { getEmailAccount, syncInbox } from "@/lib/inbox/inbox";
 
 export const maxDuration = 60;
 

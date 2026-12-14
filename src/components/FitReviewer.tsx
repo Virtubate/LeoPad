@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { postJson } from "@/lib/client";
+import { postJson } from "@/lib/core/client";
 
 interface Status {
   remaining: number;

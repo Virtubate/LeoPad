@@ -1,6 +1,6 @@
-import { inviteCodeAccepted, signUp } from "@/lib/auth";
-import { crossSiteRejection, error, readJson } from "@/lib/http";
-import { validateCredentials } from "@/lib/password";
+import { inviteCodeAccepted, signUp } from "@/lib/core/auth";
+import { crossSiteRejection, error, readJson } from "@/lib/core/http";
+import { validateCredentials } from "@/lib/core/password";
 
 export async function POST(request: Request) {
   const rejected = crossSiteRejection(request);

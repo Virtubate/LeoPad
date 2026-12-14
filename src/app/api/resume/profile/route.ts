@@ -1,8 +1,8 @@
-import { getApplicationProfile } from "@/lib/application-store";
-import { currentUser } from "@/lib/auth";
-import { error, guard, readJson } from "@/lib/http";
-import { sanitizeResumeProfile } from "@/lib/resume-profile";
-import { getResumeProfile, saveResumeProfile } from "@/lib/resume-reading";
+import { getApplicationProfile } from "@/lib/answers/store";
+import { currentUser } from "@/lib/core/auth";
+import { error, guard, readJson } from "@/lib/core/http";
+import { sanitizeResumeProfile } from "@/lib/profile/resume-profile";
+import { getResumeProfile, saveResumeProfile } from "@/lib/profile/resume-reading";
 
 /** The structured resume and the profile facts it fills, for the signed-in user. */
 export async function GET() {

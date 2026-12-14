@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isUsLocation, rankJobs, requiredYears, scoreJob, titleScore } from "@/lib/match";
-import { salaryRange } from "@/lib/salary";
-import { sponsorshipSignal } from "@/lib/sponsorship";
-import { containsTerm, normalize } from "@/lib/text";
-import type { Job, SearchProfile } from "@/lib/types";
+import { isUsLocation, rankJobs, requiredYears, scoreJob, titleScore } from "@/lib/matching/match";
+import { salaryRange } from "@/lib/jobs/salary";
+import { sponsorshipSignal } from "@/lib/jobs/sponsorship";
+import { containsTerm, normalize } from "@/lib/core/text";
+import type { Job, SearchProfile } from "@/lib/core/types";
 
 const NOW = new Date("2026-12-09T00:00:00Z");
 
@@ -142,7 +142,7 @@ describe("rankJobs", () => {
 
 describe("sponsorship wording", () => {
   it("reads Verkada-style sponsorship statements", async () => {
-    const { sponsorshipSignal } = await import("@/lib/sponsorship");
+    const { sponsorshipSignal } = await import("@/lib/jobs/sponsorship");
     expect(sponsorshipSignal("We do sponsor and take over sponsorship of employment visas for this role.")).toBe("yes");
     expect(sponsorshipSignal("We do not sponsor visas for this role.")).toBe("no");
   });

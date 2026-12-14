@@ -2,15 +2,15 @@
 
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { ApplicationProfile } from "@/lib/application-profile";
-import { postJson } from "@/lib/client";
+import type { ApplicationProfile } from "@/lib/profile/application-profile";
+import { postJson } from "@/lib/core/client";
 import {
   EMPTY_RESUME_PROFILE,
   yearsOfExperience,
   type EducationEntry,
   type ResumeProfile,
   type WorkEntry,
-} from "@/lib/resume-profile";
+} from "@/lib/profile/resume-profile";
 import { TagInput } from "./TagInput";
 
 type Background = ApplicationProfile["background"];

@@ -1,6 +1,6 @@
-import { encryptionReady } from "@/lib/crypto";
-import { error, guard, readJson } from "@/lib/http";
-import { connectEmail } from "@/lib/inbox";
+import { encryptionReady } from "@/lib/core/crypto";
+import { error, guard, readJson } from "@/lib/core/http";
+import { connectEmail } from "@/lib/inbox/inbox";
 
 export const maxDuration = 60;
 

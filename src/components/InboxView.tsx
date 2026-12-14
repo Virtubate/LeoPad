@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { timeAgo } from "@/lib/client";
+import { timeAgo } from "@/lib/core/client";
 import { CompanyAvatar } from "./CompanyAvatar";
 import { ExternalLink, X } from "lucide-react";
 

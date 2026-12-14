@@ -1,5 +1,5 @@
-import { error, guard, readJson } from "@/lib/http";
-import { tailorForJob } from "@/lib/tailoring";
+import { error, guard, readJson } from "@/lib/core/http";
+import { tailorForJob } from "@/lib/documents/tailoring";
 
 export const maxDuration = 240;
 

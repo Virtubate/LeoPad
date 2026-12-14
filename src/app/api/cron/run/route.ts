@@ -1,13 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
-import { runScheduledStep } from "@/lib/autoapply/schedule";
-import { sql } from "@/lib/db";
-import { error } from "@/lib/http";
-import { syncInbox } from "@/lib/inbox";
-import { acquireLock, releaseLock } from "@/lib/locks";
-import { runMaintenance } from "@/lib/maintenance";
-import { sendQuestionEmails } from "@/lib/notify";
-import { discover } from "@/lib/pipeline";
+import { runScheduledStep } from "@/lib/apply/schedule";
+import { sql } from "@/lib/core/db";
+import { error } from "@/lib/core/http";
+import { syncInbox } from "@/lib/inbox/inbox";
+import { acquireLock, releaseLock } from "@/lib/core/locks";
+import { runMaintenance } from "@/lib/core/maintenance";
+import { sendQuestionEmails } from "@/lib/answers/notify";
+import { discover } from "@/lib/agent/pipeline";
 
 export const maxDuration = 300;
 

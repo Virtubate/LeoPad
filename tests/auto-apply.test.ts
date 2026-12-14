@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_APPLICATION_PROFILE } from "@/lib/application-profile";
-import { conflictReason, workModeOf } from "@/lib/autoapply/rules";
-import { greenhouseIds } from "@/lib/autoapply/greenhouse";
-import { ashbyIds } from "@/lib/autoapply/ashby";
-import { cardQuestions } from "@/lib/autoapply/lever";
-import { queueDay } from "@/lib/apply-top";
-import { formSource } from "@/lib/form-sources";
-import { classifyEmail, extractCode, matchApplication } from "@/lib/email-classify";
-import { extractPdfText } from "@/lib/resume";
-import { renderResumePdf } from "@/lib/resume-pdf";
+import { EMPTY_APPLICATION_PROFILE } from "@/lib/profile/application-profile";
+import { conflictReason, workModeOf } from "@/lib/apply/rules";
+import { greenhouseIds } from "@/lib/apply/forms/greenhouse";
+import { ashbyIds } from "@/lib/apply/forms/ashby";
+import { cardQuestions } from "@/lib/apply/forms/lever";
+import { queueDay } from "@/lib/apply/top";
+import { formSource } from "@/lib/apply/form-sources";
+import { classifyEmail, extractCode, matchApplication } from "@/lib/inbox/classify";
+import { extractPdfText } from "@/lib/profile/resume";
+import { renderResumePdf } from "@/lib/documents/resume-pdf";
 
 describe("classifyEmail", () => {
   it("recognizes the replies a candidate gets", () => {

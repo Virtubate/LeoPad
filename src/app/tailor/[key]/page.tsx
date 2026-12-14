@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
-import { sql } from "@/lib/db";
-import { getProfile, hasAiConsent } from "@/lib/profiles-store";
-import { isCurrentDocument, unverifiedNumbers, type TailoredDocument } from "@/lib/tailor";
+import { requireUser } from "@/lib/core/auth";
+import { sql } from "@/lib/core/db";
+import { getProfile, hasAiConsent } from "@/lib/profile/store";
+import { isCurrentDocument, unverifiedNumbers, type TailoredDocument } from "@/lib/documents/tailor";
 import { AiConsentCard } from "@/components/AiConsent";
 import { TailorView } from "@/components/TailorView";
 

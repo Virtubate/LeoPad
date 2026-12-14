@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { requireUser } from "@/lib/auth";
-import { sql } from "@/lib/db";
-import { getEmailAccount } from "@/lib/inbox";
+import { requireUser } from "@/lib/core/auth";
+import { sql } from "@/lib/core/db";
+import { getEmailAccount } from "@/lib/inbox/inbox";
 import { InboxView, type InboxEmail } from "@/components/InboxView";
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ job?: string }> }) {

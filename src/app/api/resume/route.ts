@@ -1,10 +1,10 @@
 import { after } from "next/server";
-import { currentUser } from "@/lib/auth";
-import { sql } from "@/lib/db";
-import { error, guard, readBody } from "@/lib/http";
-import { saveResumeText } from "@/lib/profiles-store";
-import { extractPdfText, MAX_RESUME_BYTES, suggestFromResume } from "@/lib/resume";
-import { readResume } from "@/lib/resume-reading";
+import { currentUser } from "@/lib/core/auth";
+import { sql } from "@/lib/core/db";
+import { error, guard, readBody } from "@/lib/core/http";
+import { saveResumeText } from "@/lib/profile/store";
+import { extractPdfText, MAX_RESUME_BYTES, suggestFromResume } from "@/lib/profile/resume";
+import { readResume } from "@/lib/profile/resume-reading";
 
 export const maxDuration = 150;
 

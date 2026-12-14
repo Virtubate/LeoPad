@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { AddressOption } from "@/lib/address";
+import type { AddressOption } from "@/lib/profile/address";
 
 /** A street address box that suggests full addresses as you type and fills the other fields on pick. */
 export function AddressInput({

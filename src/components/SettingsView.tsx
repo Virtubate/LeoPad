@@ -10,12 +10,12 @@ import {
   type ApplicationProfile,
   type Education,
   type YesNo,
-} from "@/lib/application-profile";
-import { postJson } from "@/lib/client";
-import type { ResumeSuggestions } from "@/lib/resume";
-import { fillFromResume, SECTIONS, sectionOfMissing, type SectionId } from "@/lib/settings";
-import type { SearchProfile } from "@/lib/types";
-import type { ResumeProfile } from "@/lib/resume-profile";
+} from "@/lib/profile/application-profile";
+import { postJson } from "@/lib/core/client";
+import type { ResumeSuggestions } from "@/lib/profile/resume";
+import { fillFromResume, SECTIONS, sectionOfMissing, type SectionId } from "@/lib/profile/settings";
+import type { SearchProfile } from "@/lib/core/types";
+import type { ResumeProfile } from "@/lib/profile/resume-profile";
 import { AddressInput } from "./AddressInput";
 import { ResumeDetails } from "./ResumeDetails";
 import { TagInput } from "./TagInput";

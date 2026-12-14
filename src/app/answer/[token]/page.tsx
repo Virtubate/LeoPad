@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { digestForToken } from "@/lib/answer-links";
+import { digestForToken } from "@/lib/answers/links";
 import { EmailAnswerForm } from "@/components/EmailAnswerForm";
 
 export const metadata: Metadata = { title: "Answer questions · LeoPad", robots: { index: false, follow: false } };

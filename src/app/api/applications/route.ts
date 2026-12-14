@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { findDuplicateSubmission, isStatus, SUBMITTED, type Status } from "@/lib/applications";
-import { sql } from "@/lib/db";
-import { error, guard, readJson } from "@/lib/http";
-import { roleKey } from "@/lib/match";
+import { findDuplicateSubmission, isStatus, SUBMITTED, type Status } from "@/lib/apply/applications";
+import { sql } from "@/lib/core/db";
+import { error, guard, readJson } from "@/lib/core/http";
+import { roleKey } from "@/lib/matching/match";
 
 export async function POST(request: Request) {
   const auth = await guard(request);

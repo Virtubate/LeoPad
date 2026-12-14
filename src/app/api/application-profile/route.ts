@@ -1,7 +1,7 @@
-import { missingAnswers, sanitizeApplicationProfile } from "@/lib/application-profile";
-import { saveApplicationProfile } from "@/lib/application-store";
-import { encryptionProblem } from "@/lib/crypto";
-import { error, guard, readJson } from "@/lib/http";
+import { missingAnswers, sanitizeApplicationProfile } from "@/lib/profile/application-profile";
+import { saveApplicationProfile } from "@/lib/answers/store";
+import { encryptionProblem } from "@/lib/core/crypto";
+import { error, guard, readJson } from "@/lib/core/http";
 
 export async function POST(request: Request) {
   const auth = await guard(request);

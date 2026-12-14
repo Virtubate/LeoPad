@@ -1,7 +1,7 @@
-import { toAddressOptions } from "@/lib/address";
-import { currentUser } from "@/lib/auth";
-import { error } from "@/lib/http";
-import { reserve } from "@/lib/quota";
+import { toAddressOptions } from "@/lib/profile/address";
+import { currentUser } from "@/lib/core/auth";
+import { error } from "@/lib/core/http";
+import { reserve } from "@/lib/core/quota";
 
 /** Address suggestions while typing. Returns [] when no Geoapify key is set, so the form still works by hand. */
 export async function GET(request: Request) {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { findDuplicateSubmission, type ExistingApplication } from "@/lib/applications";
-import { safeUrl } from "@/lib/client";
-import { hashPassword, validateCredentials, verifyPassword } from "@/lib/password";
-import { sanitizeProfile } from "@/lib/profile";
-import { suggestFromResume } from "@/lib/resume";
+import { findDuplicateSubmission, type ExistingApplication } from "@/lib/apply/applications";
+import { safeUrl } from "@/lib/core/client";
+import { hashPassword, validateCredentials, verifyPassword } from "@/lib/core/password";
+import { sanitizeProfile } from "@/lib/profile/profile";
+import { suggestFromResume } from "@/lib/profile/resume";
 
 describe("passwords", () => {
   it("verifies the right password only", async () => {

@@ -1,5 +1,5 @@
-import { setPause } from "@/lib/autoapply/store";
-import { error, guard, readJson } from "@/lib/http";
+import { setPause } from "@/lib/apply/store";
+import { error, guard, readJson } from "@/lib/core/http";
 
 const MAX_PAUSE_MS = 14 * 24 * 60 * 60 * 1000;
 

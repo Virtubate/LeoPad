@@ -1,5 +1,5 @@
-import { MAX_DAILY, saveApplySettings, saveSkipCompanies, VERDICTS } from "@/lib/autoapply/store";
-import { error, guard, readJson } from "@/lib/http";
+import { MAX_DAILY, saveApplySettings, saveSkipCompanies, VERDICTS } from "@/lib/apply/store";
+import { error, guard, readJson } from "@/lib/core/http";
 
 /** Saves `{enabled, dailyLimit, minVerdict}`, or just `{skipCompanies}`, the companies never auto-applied to. */
 export async function POST(request: Request) {

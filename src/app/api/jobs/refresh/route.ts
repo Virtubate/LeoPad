@@ -1,5 +1,5 @@
-import { guard } from "@/lib/http";
-import { refreshBatch } from "@/lib/jobs";
+import { guard } from "@/lib/core/http";
+import { refreshBatch } from "@/lib/jobs/refresh";
 
 export const maxDuration = 60;
 
