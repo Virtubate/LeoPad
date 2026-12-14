@@ -14,8 +14,12 @@ export type TailorResult =
   | { ok: true; id: string; doc: TailoredDocument; model: string }
   | { ok: false; status: number; error: string };
 
-/** Tailors the user's resume for one job and stores the result as a new version. */
-export async function tailorForJob(userId: string, jobKey: string, focusRole: string): Promise<TailorResult> {
+/**
+ * Tailors the user's resume for one job and stores the result as a new version. `limit` is how
+ * many tailorings the day allows. Status 502 means this try failed and another may work; any
+ * other failure will repeat until the user or the day changes something.
+ */
+export async function tailorForJob(userId: string, jobKey: string, focusRole: string, limit: number = LIMITS.tailor): Promise<TailorResult> {
   const fail = (status: number, error: string): TailorResult => ({ ok: false, status, error });
   const [{ resume_text: resumeText } = { resume_text: null }] = await sql<{ resume_text: string | null }>(
     "select resume_text from profiles where user_id = $1",
@@ -35,9 +39,10 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
   let model: string;
   if (ai) {
     if (!(await hasAiConsent(userId))) return fail(403, "Turn on AI reviews first.");
-    if (!(await reserve(userId, "tailor"))) return fail(429, `You've tailored ${LIMITS.tailor} resumes today. Try again tomorrow.`);
+    if (!(await reserve(userId, "tailor", 1, limit))) return fail(429, `You've tailored ${limit} resumes today. Try again tomorrow.`);
     model = ai.model;
     let failure = "The AI service didn't give a usable reply. Try again in a minute.";
+    let outOfCredits = false;
     try {
       doc = parseTailoredDocument(
         await callOpenRouter(ai.apiKey, model, buildMessages({ ...input, resumeText: redactContact(resumeText) }), {
@@ -46,14 +51,17 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
         }),
       );
     } catch (e) {
-      if (e instanceof OutOfCreditsError) failure = e.message;
+      if (e instanceof OutOfCreditsError) {
+        failure = e.message;
+        outOfCredits = true;
+      }
       console.error("tailoring failed:", e instanceof Error ? e.message : e);
       doc = null;
     }
     const checked = doc && checkWording(doc, resumeText);
     if (!checked) {
       await release(userId, "tailor", 1);
-      return fail(502, doc ? "The AI changed too much of your resume, so LeoPad didn't use it. Try again." : failure);
+      return fail(outOfCredits ? 402 : 502, doc ? "The AI changed too much of your resume, so LeoPad didn't use it. Try again." : failure);
     }
     doc = checked.doc;
     doc.keywords = keywordCoverage(doc);

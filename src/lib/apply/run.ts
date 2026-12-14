@@ -65,7 +65,7 @@ export async function applyToJob(
   const adapter = formAdapter(jobKey);
   if (!browserAvailable()) return blocked("The browser service isn't set up yet.");
   if (!adapter) return { id: null, status: "skipped", reason: PAUSED_SOURCES[jobKey.split(":")[0]] ?? "Auto-apply works on Greenhouse and Ashby jobs." };
-  if (!(await acquireLock(`apply:${userId}`, 600))) return blocked("Another application for you is already running.");
+  if (!(await acquireLock(`apply:${userId}`, 600))) return { ...blocked("Another application for you is already running."), busy: true };
   try {
     const [job] = await sql<JobRow>("select key, title, company, url, description, remote, location, active from jobs where key = $1", [jobKey]);
     if (!job || !job.active) return skip("The job is no longer listed.");
@@ -110,6 +110,11 @@ export async function applyToJob(
     const focusRole = search?.targetTitles.find((t) => job.title.toLowerCase().includes(t.toLowerCase())) ?? job.title;
     const docs = await documentsFor(userId, job, options.tailor ?? profile.documents.tailorResume, focusRole);
     if (!docs) return blocked("Upload your resume again in Settings so LeoPad has the PDF.");
+    if ("error" in docs) {
+      const reason = `LeoPad couldn't tailor your resume for this job, and it doesn't send the plain one while tailoring is on. ${docs.error}`;
+      if (docs.forUser) return blocked(reason);
+      return { id: await saveAttempt(userId, jobKey, mode, { status: "failed", reason }), status: "failed", reason };
+    }
     const [{ resume_text: resumeText } = { resume_text: "" }] = await sql<{ resume_text: string }>(
       "select coalesce(resume_text, '') as resume_text from profiles where user_id = $1",
       [userId],

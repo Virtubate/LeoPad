@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { AgentStatus } from "@/lib/agent/status";
 import { postJson } from "@/lib/core/client";
 import { CompanyAvatar } from "./CompanyAvatar";
@@ -60,9 +60,17 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
     router.refresh();
   }
 
+  // The daily limit counts the user's own calendar day, so the server needs to know their time zone.
+  useEffect(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone && zone !== status.timeZone) void postJson("/api/apply/settings", { timeZone: zone }).then((r) => r.ok && router.refresh());
+  }, [status.timeZone, router]);
+
   const settings = { enabled: status.enabled, dailyLimit: status.dailyLimit, minVerdict: status.minVerdict };
+  const doneToday = status.sentToday >= status.dailyLimit;
   const saveSettings = (patch: Partial<typeof settings>) => act("settings", "/api/apply/settings", { ...settings, ...patch });
   const paused = status.enabled && status.pausedUntil;
+  const stopped = status.enabled && !paused && !doneToday ? status.stoppedReason : null;
 
   return (
     <aside className="sticky top-0 hidden h-screen w-72 shrink-0 flex-col border-l border-slate-200 bg-slate-50/70 xl:flex print:hidden">
@@ -73,9 +81,10 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
             <Switch on={status.enabled} disabled={busy !== null} onChange={(enabled) => saveSettings({ enabled })} />
           </div>
           <p className="mt-1.5 flex items-center gap-1.5 text-sm text-slate-600">
-            <span className={`h-2 w-2 rounded-full ${paused ? "bg-amber-400" : status.enabled ? "bg-emerald-500" : "bg-slate-300"}`} />
-            {paused ? `Paused until ${when(status.pausedUntil!)}` : status.enabled ? `Applying · ${status.sentToday} of ${status.dailyLimit} today` : "Off. I only apply when you ask."}
+            <span className={`h-2 w-2 rounded-full ${paused || stopped ? "bg-amber-400" : status.enabled ? "bg-emerald-500" : "bg-slate-300"}`} />
+            {paused ? `Paused until ${when(status.pausedUntil!)}` : status.enabled ? `${doneToday ? "Done for today" : stopped ? "Stopped" : "Applying"} · ${status.sentToday} of ${status.dailyLimit} today` : "Off. I only apply when you ask."}
           </p>
+          {stopped && <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-900">{stopped}</p>}
 
           {status.enabled && (
             <div className="mt-3 flex flex-wrap gap-1.5">

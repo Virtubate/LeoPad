@@ -1,6 +1,6 @@
 import "server-only";
 import { agentStatus } from "@/lib/agent/status";
-import { queueDay } from "./top";
+import { queueDay, retryAt } from "./top";
 import { upNext } from "./queue";
 import { sql } from "@/lib/core/db";
 import { fitStatus } from "@/lib/matching/fits";
@@ -37,7 +37,6 @@ export interface Backlog {
 }
 
 const SITE: Record<string, string> = { greenhouse: "Greenhouse", ashby: "Ashby", lever: "Lever" };
-const RETRY_DAYS = { failed: 3, skipped: 7 } as const;
 
 /** Every good or strong fit sorted into what auto-apply sends next, what waits on the user, and what it can't send. */
 export async function getBacklog(userId: string): Promise<Backlog> {
@@ -47,10 +46,12 @@ export async function getBacklog(userId: string): Promise<Backlog> {
     upNext(userId, status.minVerdict, 500),
     sql<{
       job_key: string; title: string; company: string; source: string; url: string; apply_url: string; verdict: string;
-      pinned: boolean; last_status: string | null; last_reason: string | null; last_at: Date | null; answers_at: Date;
+      pinned: boolean; last_status: string | null; last_reason: string | null; last_at: Date | null; answers_at: Date; failures: number;
     }>(
       `select f.job_key, j.title, j.company, j.source, j.url, j.apply_url, f.verdict, f.pinned_at is not null as pinned,
          t.status as last_status, t.reason as last_reason, t.created_at as last_at,
+         (select count(*)::int from apply_attempts x where x.user_id = f.user_id and x.job_key = f.job_key and x.mode = 'submit'
+          and x.status = 'failed' and x.created_at > now() - interval '7 days') as failures,
          greatest(coalesce((select max(q.answered_at) from application_questions q where q.user_id = f.user_id and q.source = 'user'), 'epoch'),
                   coalesce((select p.updated_at from application_profiles p where p.user_id = f.user_id), 'epoch')) as answers_at
        from job_fits f
@@ -98,13 +99,13 @@ export async function getBacklog(userId: string): Promise<Backlog> {
     const at = r.last_at ? new Date(r.last_at) : null;
     if (!formSource(r.job_key)) {
       manual.push(item(r, { reason: PAUSED_SOURCES[r.source] ?? `LeoPad can't fill ${SITE[r.source] ?? r.source} forms yet.` }));
-    } else if (r.last_status === "failed" && /yourself/i.test(r.last_reason ?? "")) {
+    } else if (r.last_status === "failed" && r.failures >= 2 && /yourself/i.test(r.last_reason ?? "")) {
+      // Blocked more than once: quicker for the user to send than to wait for the next try.
       manual.push(item(r, { reason: r.last_reason }));
     } else if (r.last_status === "needs_answers" && at && at > new Date(r.answers_at)) {
       waiting.push(item(r, { reason: r.last_reason }));
     } else if ((r.last_status === "failed" || r.last_status === "skipped") && at) {
-      const retry = new Date(at.getTime() + RETRY_DAYS[r.last_status] * 86_400_000);
-      onHold.push(item(r, { reason: r.last_reason, retryAt: retry.toISOString() }));
+      onHold.push(item(r, { reason: r.last_reason, retryAt: retryAt(r.last_status, at, r.failures).toISOString() }));
     } else {
       onHold.push(item(r, { reason: "Waiting for the next run." }));
     }

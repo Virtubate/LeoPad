@@ -3,6 +3,7 @@ import { getApplySettings } from "@/lib/apply/settings";
 import { sql } from "@/lib/core/db";
 import { buildFitMessages, buildScreenMessages, parseFitReview, parseScreen, sampleFitReview, type FitReview } from "./fit";
 import { FORM_SOURCES } from "@/lib/apply/form-sources";
+import { upNext } from "@/lib/apply/queue";
 import { callOpenRouter, openRouterConfig } from "@/lib/ai/openrouter";
 import { redactContact } from "@/lib/core/privacy";
 import { hasAiConsent } from "@/lib/profile/store";
@@ -26,9 +27,9 @@ export interface FitStatus {
   reviewedToday: number;
   available: boolean;
   consented: boolean;
-  /** Auto-apply already has `BACKLOG_DAYS` of good fits waiting. */
+  /** Auto-apply already has `BACKLOG_DAYS` of good fits ready to send. */
   backlogFull: boolean;
-  /** Fewer good fits are queued than one day of applications, so the daily review cap is lifted. */
+  /** Fewer good fits are ready to send than one day of applications, so the daily review cap is lifted. */
   short: boolean;
   /** How many reviews today allows: DAILY_REVIEWS, or REVIEW_CEILING while `short`. */
   cap: number;
@@ -109,9 +110,11 @@ export async function fitStatus(userId: string): Promise<FitStatus> {
     getApplySettings(userId),
   ]);
   const available = openRouterConfig() !== null || process.env.NODE_ENV !== "production";
-  const { queued } = await reviewSummary(userId, settings.minVerdict);
-  const backlogFull = settings.enabled && queued >= settings.dailyLimit * BACKLOG_DAYS;
-  const short = settings.enabled && queued < settings.dailyLimit;
+  // Only jobs auto-apply can send now count: one on hold after a failure or waiting on an answer
+  // isn't supply, and counting it once let the queue run dry while reviews idled.
+  const ready = (await upNext(userId, settings.minVerdict, settings.dailyLimit * BACKLOG_DAYS)).length;
+  const backlogFull = settings.enabled && ready >= settings.dailyLimit * BACKLOG_DAYS;
+  const short = settings.enabled && ready < settings.dailyLimit;
   return { remaining, reviewedToday, available, consented, backlogFull, short, cap: short ? REVIEW_CEILING : DAILY_REVIEWS };
 }
 

@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "@/lib/core/db";
 import { renderCoverLetterPdf, renderResumePdf } from "@/lib/documents/resume-pdf";
+import { isCurrentDocument, type TailoredDocument } from "@/lib/documents/tailor";
 import { tailorForJob } from "@/lib/documents/tailoring";
 import type { JobRow } from "./attempts";
 
@@ -10,25 +11,60 @@ export interface Documents {
   tailoredId: string | null;
 }
 
-/** A freshly tailored resume and cover letter when tailoring is on and works, otherwise the uploaded resume. */
-export async function documentsFor(userId: string, job: JobRow, tailor: boolean, focusRole: string): Promise<Documents | null> {
+/** Tailoring is on and produced nothing. `forUser`: it will fail for every job until the user or the day changes something. */
+export interface NoDocuments {
+  error: string;
+  forUser: boolean;
+}
+
+/**
+ * Auto-apply tailors each job once and the daily application limit already caps the jobs, so its
+ * own allowance only guards against a runaway loop. The smaller one in LIMITS is for the Tailor page.
+ */
+const AUTO_TAILOR_CEILING = 80;
+/** How long a tailored version is used again for the same job, as long as the profile hasn't changed since. */
+const REUSE_DAYS = 14;
+
+/** The newest tailored version for this job that is still current: made after the profile last changed, and recent. */
+async function savedTailoring(userId: string, jobKey: string): Promise<{ id: string; doc: TailoredDocument } | null> {
+  const [row] = await sql<{ id: string; content: unknown }>(
+    `select d.id, d.content from tailored_documents d
+     join profiles p on p.user_id = d.user_id
+     where d.user_id = $1 and d.job_key = $2 and d.created_at >= p.updated_at
+       and d.created_at > now() - make_interval(days => $3)
+     order by d.created_at desc limit 1`,
+    [userId, jobKey, REUSE_DAYS],
+  );
+  return row && isCurrentDocument(row.content) ? { id: row.id, doc: row.content } : null;
+}
+
+/**
+ * What to upload for a job. With tailoring on: the tailored resume and cover letter, made once per
+ * job and used again by later tries, or the reason there isn't one. LeoPad never falls back to the
+ * plain resume then, since that sends a weaker application than the user asked for. With tailoring
+ * off: the uploaded resume. Null when the uploaded PDF is missing.
+ */
+export async function documentsFor(userId: string, job: JobRow, tailor: boolean, focusRole: string): Promise<Documents | NoDocuments | null> {
   const [row] = await sql<{ resume_pdf: Buffer | null; data: { fullName?: string } }>(
     "select resume_pdf, data from profiles where user_id = $1",
     [userId],
   );
   const fullName = row?.data?.fullName ?? "";
   const name = (fullName || "Resume").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
-  if (tailor) {
-    const result = await tailorForJob(userId, job.key, focusRole);
-    if (result.ok) {
-      return {
-        resume: { name: `${name}_Resume.pdf`, buffer: Buffer.from(await renderResumePdf(fullName, result.doc)) },
-        coverLetter: result.doc.coverLetter.trim()
-          ? { name: `${name}_Cover_Letter.pdf`, buffer: Buffer.from(await renderCoverLetterPdf(fullName, result.doc)) }
-          : null,
-        tailoredId: result.id,
-      };
-    }
+  if (!tailor) {
+    return row?.resume_pdf ? { resume: { name: `${name}_Resume.pdf`, buffer: Buffer.from(row.resume_pdf) }, coverLetter: null, tailoredId: null } : null;
   }
-  return row?.resume_pdf ? { resume: { name: `${name}_Resume.pdf`, buffer: Buffer.from(row.resume_pdf) }, coverLetter: null, tailoredId: null } : null;
+  let tailored = await savedTailoring(userId, job.key);
+  if (!tailored) {
+    const result = await tailorForJob(userId, job.key, focusRole, AUTO_TAILOR_CEILING);
+    if (!result.ok) return { error: result.error, forUser: result.status !== 502 && result.status !== 404 };
+    tailored = { id: result.id, doc: result.doc };
+  }
+  return {
+    resume: { name: `${name}_Resume.pdf`, buffer: Buffer.from(await renderResumePdf(fullName, tailored.doc)) },
+    coverLetter: tailored.doc.coverLetter.trim()
+      ? { name: `${name}_Cover_Letter.pdf`, buffer: Buffer.from(await renderCoverLetterPdf(fullName, tailored.doc)) }
+      : null,
+    tailoredId: tailored.id,
+  };
 }

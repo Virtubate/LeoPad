@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "@/lib/core/db";
 import { FORM_SOURCES } from "./form-sources";
+import { HOLD } from "./top";
 
 /** The best job auto-apply should try next for a user, or null. */
 export async function nextJob(userId: string, minVerdict: string): Promise<string | null> {
@@ -8,9 +9,10 @@ export async function nextJob(userId: string, minVerdict: string): Promise<strin
 }
 
 /**
- * The jobs auto-apply will try next, best fit first. A job that was skipped or failed waits a few
- * days; one held for answers comes back when the user answers a question or edits Settings, and
- * every six hours in case the form changed. Dry runs don't count.
+ * The jobs auto-apply will try next, best fit first. A skipped job waits a week. A failed one
+ * comes back after a few hours, and after three days once it has failed twice in a week (`HOLD`).
+ * One held for answers comes back when the user answers a question or edits Settings, and every
+ * six hours in case the form changed. Dry runs don't count.
  */
 export async function upNext(
   userId: string,
@@ -27,8 +29,11 @@ export async function upNext(
        and not exists (select 1 from unnest(coalesce(s.skip_companies, '{}')) c where lower(j.company) = lower(c))
        and (a.status is null or a.status = 'saved')
        and not exists (select 1 from apply_attempts t where t.user_id = f.user_id and t.job_key = f.job_key and t.mode = 'submit'
-                       and ((t.status = 'skipped' and t.created_at > now() - interval '7 days')
-                         or (t.status = 'failed' and t.created_at > now() - interval '3 days')
+                       and ((t.status = 'skipped' and t.created_at > now() - make_interval(days => ${HOLD.skippedDays}))
+                         or (t.status = 'failed' and t.created_at > now() - make_interval(hours => ${HOLD.firstFailureHours}))
+                         or (t.status = 'failed' and t.created_at > now() - make_interval(days => ${HOLD.failedDays})
+                             and (select count(*) from apply_attempts x where x.user_id = t.user_id and x.job_key = t.job_key
+                                  and x.mode = 'submit' and x.status = 'failed' and x.created_at > now() - interval '7 days') >= 2)
                          or (t.status = 'needs_answers' and t.created_at > greatest(
                                now() - interval '6 hours',
                                coalesce((select max(q.answered_at) from application_questions q

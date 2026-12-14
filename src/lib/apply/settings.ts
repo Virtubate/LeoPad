@@ -13,11 +13,17 @@ export interface ApplySettings {
 export interface ApplySettingsView extends ApplySettings {
   pausedUntil: string | null;
   skipCompanies: string[];
+  /** Where the user's day starts and ends, for the daily limit. */
+  timeZone: string;
+  /** Why scheduled applications can't go out right now, or null. */
+  stoppedReason: string | null;
 }
 
+export const DEFAULT_TIME_ZONE = "America/Los_Angeles";
+
 export async function getApplySettings(userId: string): Promise<ApplySettingsView> {
-  const [row] = await sql<{ enabled: boolean; daily_limit: number; min_verdict: string; paused_until: Date | null; skip_companies: string[] }>(
-    "select enabled, daily_limit, min_verdict, case when paused_until > now() then paused_until end as paused_until, skip_companies from apply_settings where user_id = $1",
+  const [row] = await sql<{ enabled: boolean; daily_limit: number; min_verdict: string; paused_until: Date | null; skip_companies: string[]; time_zone: string; stopped_reason: string | null }>(
+    "select enabled, daily_limit, min_verdict, case when paused_until > now() then paused_until end as paused_until, skip_companies, time_zone, stopped_reason from apply_settings where user_id = $1",
     [userId],
   );
   return {
@@ -26,6 +32,8 @@ export async function getApplySettings(userId: string): Promise<ApplySettingsVie
     minVerdict: row?.min_verdict === "strong" ? "strong" : "good",
     pausedUntil: row?.paused_until ? new Date(row.paused_until).toISOString() : null,
     skipCompanies: row?.skip_companies ?? [],
+    timeZone: row?.time_zone ?? DEFAULT_TIME_ZONE,
+    stoppedReason: row?.stopped_reason ?? null,
   };
 }
 
@@ -36,6 +44,24 @@ export async function saveSkipCompanies(userId: string, companies: string[]): Pr
      on conflict (user_id) do update set skip_companies = excluded.skip_companies, updated_at = now()`,
     [userId, companies],
   );
+}
+
+/**
+ * Records the time zone the user's browser reports, if the database knows it too: the scheduler's
+ * query uses it, and a name Postgres rejects would stop that query for everyone.
+ */
+export async function saveTimeZone(userId: string, timeZone: string): Promise<void> {
+  await sql(
+    `insert into apply_settings (user_id, time_zone, updated_at)
+     select $1, $2, now() where exists (select 1 from pg_timezone_names where name = $2)
+     on conflict (user_id) do update set time_zone = excluded.time_zone`,
+    [userId, timeZone],
+  );
+}
+
+/** Records why scheduled applications can't go out for the user, or clears it with null. */
+export async function setStoppedReason(userId: string, reason: string | null): Promise<void> {
+  await sql("update apply_settings set stopped_reason = $2 where user_id = $1 and stopped_reason is distinct from $2", [userId, reason]);
 }
 
 /** Pauses scheduled applications until `until`, or resumes them when null. */

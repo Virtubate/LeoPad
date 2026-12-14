@@ -61,7 +61,7 @@ Return only JSON: {"reply":"...","actions":[...]}`;
   const status = [
     `User's local time: ${ctx.localTime}`,
     `Auto-apply: ${ctx.enabled ? "on" : "off"}${ctx.pausedUntil ? `, paused until ${ctx.pausedUntil}` : ""}`,
-    `Daily limit: ${ctx.dailyLimit}; sent in the last 24 hours: ${ctx.sentToday}; applying to: ${ctx.minFit === "strong" ? "strong fits only" : "good and strong fits"}`,
+    `Daily limit: ${ctx.dailyLimit}; sent today: ${ctx.sentToday}; applying to: ${ctx.minFit === "strong" ? "strong fits only" : "good and strong fits"}`,
     `Questions waiting for the user: ${ctx.questionsWaiting}`,
     `Up next: ${ctx.upNext.join("; ") || "none"}`,
     `Recently applied: ${ctx.recent.join("; ") || "none"}`,

@@ -1,7 +1,8 @@
-import { MAX_DAILY, saveApplySettings, saveSkipCompanies, VERDICTS } from "@/lib/apply/settings";
+import { MAX_DAILY, saveApplySettings, saveSkipCompanies, saveTimeZone, VERDICTS } from "@/lib/apply/settings";
+import { validTimeZone } from "@/lib/apply/top";
 import { error, guard, readJson } from "@/lib/core/http";
 
-/** Saves `{enabled, dailyLimit, minVerdict}`, or just `{skipCompanies}`, the companies never auto-applied to. */
+/** Saves `{enabled, dailyLimit, minVerdict}`, or just `{skipCompanies}` (never auto-applied to), or just `{timeZone}` (from the browser). */
 export async function POST(request: Request) {
   const auth = await guard(request);
   if ("response" in auth) return auth.response;
@@ -13,6 +14,11 @@ export async function POST(request: Request) {
       .filter((c) => c && !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase()))
       .slice(0, 200);
     await saveSkipCompanies(auth.user.id, companies);
+    return Response.json({ ok: true });
+  }
+  if (body?.timeZone !== undefined) {
+    if (!validTimeZone(body.timeZone)) return error(400, "Invalid request.");
+    await saveTimeZone(auth.user.id, body.timeZone);
     return Response.json({ ok: true });
   }
   const dailyLimit = Number(body?.dailyLimit);

@@ -4,7 +4,7 @@ import { conflictReason, workModeOf } from "@/lib/apply/rules";
 import { greenhouseIds } from "@/lib/apply/forms/greenhouse";
 import { ashbyIds } from "@/lib/apply/forms/ashby";
 import { cardQuestions } from "@/lib/apply/forms/lever";
-import { queueDay } from "@/lib/apply/top";
+import { queueDay, retryAt, validTimeZone } from "@/lib/apply/top";
 import { formSource } from "@/lib/apply/form-sources";
 import { classifyEmail, extractCode, matchApplication } from "@/lib/inbox/classify";
 import { extractPdfText } from "@/lib/profile/resume";
@@ -112,6 +112,32 @@ describe("form sources", () => {
       { name: "cards[card-1][field0]", type: "multiple-choice", label: "Do you require sponsorship?", required: true, options: ["Yes", "No"] },
       { name: "cards[card-1][field1]", type: "textarea", label: "Anything else?", required: false, options: [] },
     ]);
+  });
+});
+
+describe("retryAt", () => {
+  const at = new Date("2026-12-14T08:00:00Z");
+  const hoursLater = (d: Date) => (d.getTime() - at.getTime()) / 3_600_000;
+
+  it("tries a job again the same day after one failure, and waits three days after two", () => {
+    expect(hoursLater(retryAt("failed", at, 1))).toBe(6);
+    expect(hoursLater(retryAt("failed", at, 2))).toBe(72);
+    expect(hoursLater(retryAt("failed", at, 5))).toBe(72);
+  });
+
+  it("leaves a skipped job alone for a week", () => {
+    expect(hoursLater(retryAt("skipped", at, 0))).toBe(168);
+  });
+});
+
+describe("validTimeZone", () => {
+  it("accepts time zone names and nothing else", () => {
+    expect(validTimeZone("America/Los_Angeles")).toBe(true);
+    expect(validTimeZone("Asia/Kolkata")).toBe(true);
+    expect(validTimeZone("Mars/Olympus")).toBe(false);
+    expect(validTimeZone("'; drop table users; --")).toBe(false);
+    expect(validTimeZone("")).toBe(false);
+    expect(validTimeZone(7)).toBe(false);
   });
 });
 

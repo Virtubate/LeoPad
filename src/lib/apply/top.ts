@@ -6,3 +6,29 @@ export function queueDay(index: number, dailyLimit: number, roomToday: number): 
   if (index < roomToday) return 0;
   return 1 + Math.floor((index - roomToday) / Math.max(1, dailyLimit));
 }
+
+/** How long a job stays out of the queue after an attempt that didn't send it. */
+export const HOLD = { firstFailureHours: 6, failedDays: 3, skippedDays: 7 } as const;
+
+/**
+ * When auto-apply tries a job again. A first failure is often passing (a captcha, a slow page), so
+ * it gets another try the same day; a job that failed twice within a week waits three days.
+ */
+export function retryAt(status: "failed" | "skipped", at: Date, failures: number): Date {
+  const hours = status === "skipped" ? HOLD.skippedDays * 24 : failures >= 2 ? HOLD.failedDays * 24 : HOLD.firstFailureHours;
+  return new Date(at.getTime() + hours * 3_600_000);
+}
+
+/** SQL for the start of today in a time zone, given as a column or a text parameter ("s.time_zone", "$2::text"). */
+export const dayStart = (zone: string) => `(date_trunc('day', now() at time zone ${zone}) at time zone ${zone})`;
+
+/** A time zone name the database and the browser both know, like "America/Los_Angeles". */
+export function validTimeZone(zone: unknown): zone is string {
+  if (typeof zone !== "string" || !zone || zone.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}

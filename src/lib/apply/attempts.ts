@@ -14,6 +14,8 @@ export interface AttemptResult {
   usedBrowser?: boolean;
   /** Stopped by something about the user (settings, a daily allowance), not about this job. */
   blocked?: boolean;
+  /** Blocked only because another application for this user is running; it clears by itself. */
+  busy?: boolean;
 }
 
 export interface JobRow {

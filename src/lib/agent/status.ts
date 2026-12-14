@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "@/lib/core/db";
 import { upNext } from "@/lib/apply/queue";
 import { getApplySettings } from "@/lib/apply/settings";
+import { dayStart } from "@/lib/apply/top";
 import { groupByJob, type OpenQuestion, type WaitingJob } from "@/lib/answers/question-groups";
 
 export interface AgentStatus {
@@ -9,7 +10,11 @@ export interface AgentStatus {
   dailyLimit: number;
   minVerdict: "strong" | "good";
   pausedUntil: string | null;
+  timeZone: string;
+  /** Applications submitted today, in the user's time zone. */
   sentToday: number;
+  /** Why scheduled applications can't go out right now, or null. */
+  stoppedReason: string | null;
   recent: { company: string; title: string }[];
   upNext: { jobKey: string; title: string; company: string; verdict: string }[];
   questionsWaiting: number;
@@ -21,11 +26,11 @@ export interface AgentStatus {
 export async function agentStatus(userId: string): Promise<AgentStatus> {
   const settings = await getApplySettings(userId);
   const [[sent], recent, next, [questions], open] = await Promise.all([
-    // The same rolling day the scheduler counts against the daily limit.
+    // The same day the scheduler counts against the daily limit: today in the user's time zone.
     sql<{ n: number }>(
       `select count(*)::int as n from apply_attempts
-       where user_id = $1 and mode = 'submit' and status = 'submitted' and created_at > now() - interval '1 day'`,
-      [userId],
+       where user_id = $1 and mode = 'submit' and status = 'submitted' and created_at >= ${dayStart("$2::text")}`,
+      [userId, settings.timeZone],
     ),
     sql<{ company: string; title: string }>(
       `select company, title from applications where user_id = $1 and status in ('applied', 'interviewing', 'offer')
@@ -46,7 +51,9 @@ export async function agentStatus(userId: string): Promise<AgentStatus> {
     dailyLimit: settings.dailyLimit,
     minVerdict: settings.minVerdict,
     pausedUntil: settings.pausedUntil,
+    timeZone: settings.timeZone,
     sentToday: sent?.n ?? 0,
+    stoppedReason: settings.stoppedReason,
     recent,
     upNext: next,
     questionsWaiting: questions?.n ?? 0,
