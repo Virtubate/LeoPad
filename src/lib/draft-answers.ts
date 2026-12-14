@@ -65,3 +65,75 @@ export function parseDrafts(reply: string, count: number): (string | null)[] {
   }
   return out;
 }
+
+export interface ChoiceQuestion {
+  label: string;
+  options: string[];
+}
+
+export interface ChoiceInput {
+  facts: string;
+  savedAnswers: { question: string; answer: string }[];
+  resumeText: string;
+  job: { title: string; company: string };
+  questions: ChoiceQuestion[];
+}
+
+/**
+ * One call that answers the form questions no rule or saved answer covered: choices and short
+ * factual fields, from the candidate's facts, their earlier answers and the resume.
+ */
+export function buildChoiceMessages(input: ChoiceInput): ChatMessage[] {
+  const system = [
+    "You fill in job application questions for a candidate, the way a careful assistant who knows them would.",
+    "Answer from the candidate's facts, their earlier answers to similar questions, and the resume. When none of those decides it,",
+    "use the standard answer a typical applicant gives:",
+    "- Referred by, or know someone at, the company: No. Worked at this company before: No, unless the resume shows it.",
+    "- How did you hear about us: the company's careers page (or the closest option).",
+    "- Portfolio or personal website: No, unless the facts list one. LinkedIn or other profile links: the link from the facts.",
+    "- Willing to take a background check or drug test, or to follow the company's policies: Yes.",
+    "- Optional marketing, text-message or talent-community sign-ups: No.",
+    "- Location, education, current employer, years of experience, skills and tools: from the facts and resume.",
+    "Set the answer to null when only the candidate can know and the facts don't say (for example a GPA, salary, a specific date,",
+    "a security clearance, or anything you'd have to guess). Never invent schools, employers, numbers or credentials.",
+    "For a question with options, the answer must be one of the options, copied exactly. Free-text answers stay under 200 characters.",
+    'Reply with one JSON object and nothing else: {"answers": [{"n": number, "answer": string | null}]}, one entry per question.',
+  ].join("\n");
+  const user = [
+    `Job: ${input.job.title} at ${input.job.company}`,
+    "",
+    "Candidate facts:",
+    input.facts,
+    "",
+    "Candidate's earlier answers:",
+    ...(input.savedAnswers.length ? input.savedAnswers.map((a) => `- ${a.question}: ${a.answer}`) : ["(none)"]),
+    "",
+    "Candidate resume:",
+    input.resumeText.slice(0, MAX_RESUME_CHARS),
+    "",
+    "Questions:",
+    ...input.questions.map((q, i) => `${i + 1}. ${q.label}${q.options.length ? `\n   Options: ${q.options.map((o) => JSON.stringify(o)).join(", ")}` : ""}`),
+  ].join("\n");
+  return [
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+}
+
+/** Each question's answer, in order; null where the model declined or picked something that isn't an option. */
+export function parseChoices(reply: string, questions: ChoiceQuestion[]): (string | null)[] {
+  const out: (string | null)[] = Array(questions.length).fill(null);
+  const list = extractJsonObject(reply)?.answers;
+  if (!Array.isArray(list)) return out;
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const { n, answer } = item as { n?: unknown; answer?: unknown };
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > questions.length || typeof answer !== "string") continue;
+    const text = answer.trim();
+    const { options } = questions[n - 1];
+    if (!text) continue;
+    if (options.length) out[n - 1] = options.find((o) => o.trim().toLowerCase() === text.toLowerCase()) ?? null;
+    else if (text.length <= 300) out[n - 1] = text;
+  }
+  return out;
+}

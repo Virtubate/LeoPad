@@ -64,7 +64,9 @@ export async function ashbyFields(jobKey: string): Promise<AshbyField[] | { erro
   return fields;
 }
 
-const TEXT_TYPES = new Set(["String", "Email", "Phone", "LongText", "Number", "SocialLink"]);
+const TEXT_TYPES = new Set(["String", "Email", "Phone", "LongText", "Number", "SocialLink", "Url"]);
+/** Link fields reject an address without its scheme ("www.linkedin.com/in/..."). */
+const withScheme = (value: string) => (/^https?:\/\//i.test(value) ? value : `https://${value.replace(/^\/+/, "")}`);
 const isCoverLetter = (f: AshbyField) => /cover letter/i.test(f.title);
 
 function locationAnswer(profile: ApplicationProfile): string | null {
@@ -181,7 +183,8 @@ export async function applyAshby(page: Page, jobKey: string, ctx: FillContext): 
       if (await choice.count()) await choice.first().check();
       else filled = await pickOption(page, entry.locator('input[role="combobox"]').first(), value, (o) => o === value);
     } else if (TEXT_TYPES.has(field.type) || field.type === "Date") {
-      await entry.locator("input, textarea").first().fill(value);
+      filled = field.type === "Url" || field.type === "SocialLink" ? withScheme(value) : value;
+      await entry.locator("input, textarea").first().fill(filled);
     } else {
       filled = null;
     }

@@ -7,7 +7,7 @@ import { findDuplicateSubmission, type Status } from "../applications";
 import { browserAvailable, openBrowser } from "../browser";
 import { sql } from "../db";
 import { waitForCode } from "../inbox";
-import { draftAnswers } from "../drafting";
+import { answerQuestions, draftAnswers } from "../drafting";
 import { acquireLock, releaseLock } from "../locks";
 import { roleKey } from "../match";
 import { getProfile } from "../profiles-store";
@@ -148,6 +148,11 @@ export async function applyToJob(
     const openEnded = pre.unanswered.filter((q) => !q.options.length).map((q) => q.label);
     const drafted = await draftAnswers(userId, job, profile, openEnded);
     for (const [label, text] of drafted) answers.set(questionKey(label), text);
+    const picked = await answerQuestions(userId, job, profile, pre.unanswered.filter((q) => !drafted.has(q.label)));
+    for (const [label, text] of picked) {
+      answers.set(questionKey(label), text);
+      drafted.set(label, text);
+    }
     const unanswered = pre.unanswered.filter((q) => !drafted.has(q.label));
     if (unanswered.length) {
       for (const q of unanswered) await recordQuestion(userId, q.label, q.options, jobKey, job.company);
@@ -211,7 +216,11 @@ export async function applyToJob(
     }
     if (!result) throw new Error("unreachable");
     for (const q of result.unanswered) await recordQuestion(userId, q.label, q.options, jobKey, job.company);
-    if (result.status === "submitted") await markApplied(userId, job);
+    if (result.status === "submitted") {
+      await markApplied(userId, job);
+      // Questions this job left open were answered on the form, so they no longer wait on the user.
+      await sql("delete from application_questions where user_id = $1 and first_job_key = $2 and answer is null", [userId, jobKey]);
+    }
     const filled = result.answers.map((a) => (aiWritten.has(questionKey(a.label)) ? { ...a, label: `${a.label} (written by AI)` } : a));
     const id = await saveAttempt(userId, jobKey, mode, {
       id: null, status: result.status, reason: result.reason, answers: filled, screenshot: result.screenshot, session: sessionId,
@@ -251,6 +260,7 @@ export async function upNext(
                        and ((t.status = 'skipped' and t.created_at > now() - interval '7 days')
                          or (t.status = 'failed' and t.created_at > now() - interval '3 days')
                          or (t.status = 'needs_answers' and t.created_at > greatest(
+                               now() - interval '6 hours',
                                coalesce((select max(q.answered_at) from application_questions q where q.user_id = f.user_id), 'epoch'),
                                coalesce((select p.updated_at from application_profiles p where p.user_id = f.user_id), 'epoch')))))
      order by f.pinned_at desc nulls last, f.score desc limit $3`,

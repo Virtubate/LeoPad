@@ -59,6 +59,16 @@ const RULES: Rule[] = [
 
 const DECLINE_WORDS = /decline|don.?t wish|prefer not|not to (say|answer|disclose)|choose not/i;
 
+/** Voluntary self-identification questions: never worth holding an application for. */
+export const VOLUNTARY = /gender|\bsex\b|pronoun|\brace\b|ethnic|hispanic|latin[oax]|veteran|disabilit|sexual orientation|transgender|lgbt/i;
+
+/** Other ways forms word the same choice ("Male" is "Man" on some forms). */
+const SAME_AS: Record<string, RegExp> = {
+  male: /^(male|man|men|cis(gender)? (male|man))\b/i,
+  female: /^(female|woman|women|cis(gender)? (female|woman))\b/i,
+  "non-binary": /non[- ]?binary|gender ?queer|gender non/i,
+};
+
 /** Wording that makes a plain Yes/No question a terms, policy or notice acknowledgment. */
 const AGREEMENT_LABEL =
   /agreement|\bagree\b|\bterms\b|privacy|arbitrat|\bpolicy\b|acknowledg|\bconsent\b|\bi understand\b|\bi have read\b|please read|\bi (hereby )?certify\b|\battest\b/i;
@@ -174,6 +184,8 @@ export function chooseOption(answer: string, options: string[]): string | null {
   if (!a) return null;
   const exact = options.find((o) => o.trim().toLowerCase() === a);
   if (exact) return exact;
+  const same = SAME_AS[a] && options.find((o) => SAME_AS[a].test(o.trim()));
+  if (same) return same;
   if (a === "yes" || a === "no") return options.find((o) => new RegExp(`^${a}\\b`, "i").test(o.trim())) ?? null;
   if (answer === DECLINE) return options.find((o) => DECLINE_WORDS.test(o)) ?? null;
   const contained = options.filter((o) => o.toLowerCase().includes(a) || a.includes(o.trim().toLowerCase()));
@@ -239,6 +251,9 @@ export function resolveAnswer(
     if (candidate === null) continue;
     const fitted = question.options.length > 0 ? chooseOption(candidate, question.options) : candidate;
     if (fitted !== null) return fitted;
+  }
+  if (VOLUNTARY.test(label)) {
+    return question.options.length ? (question.options.find((o) => DECLINE_WORDS.test(o)) ?? null) : "Prefer not to say";
   }
   return null;
 }
