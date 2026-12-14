@@ -59,6 +59,9 @@ export async function savedAnswers(userId: string): Promise<Map<string, string>>
   return new Map(rows.map((r) => [r.question_key, r.answer]));
 }
 
+/** Enough for a full country list. */
+const MAX_OPTIONS = 300;
+
 /**
  * Records a question a form asked that the profile couldn't answer, once per user, and adds it
  * to the bank every user sees (the question only, never anyone's answer).
@@ -75,13 +78,20 @@ export async function recordQuestion(
   const rows = await sql(
     `insert into application_questions (id, user_id, question_key, label, options, first_job_key)
      values ($1, $2, $3, $4, $5, $6) on conflict (user_id, question_key) do nothing returning id`,
-    [randomUUID(), userId, key, label.slice(0, 500), options.slice(0, 50), jobKey],
+    [randomUUID(), userId, key, label.slice(0, 500), options.slice(0, MAX_OPTIONS), jobKey],
   );
+  if (!rows.length && options.length) {
+    await sql(
+      `update application_questions set options = $3
+       where user_id = $1 and question_key = $2 and cardinality(options) < cardinality($3::text[])`,
+      [userId, key, options.slice(0, MAX_OPTIONS)],
+    );
+  }
   await sql(
     `insert into question_bank (question_key, label, options) values ($1, $2, $3)
      on conflict (question_key) do update set times_asked = question_bank.times_asked + $4, last_seen_at = now(),
        options = case when cardinality(excluded.options) > 0 then excluded.options else question_bank.options end`,
-    [key, label.slice(0, 500), options.slice(0, 50), rows.length],
+    [key, label.slice(0, 500), options.slice(0, MAX_OPTIONS), rows.length],
   );
 }
 
