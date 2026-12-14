@@ -41,6 +41,12 @@ export interface FormAdapter {
   /** The form's required questions, read without opening a browser. An error means the job can't be auto-applied to. */
   questions: (jobKey: string) => Promise<{ questions: FormQuestion[] } | { error: string }>;
   fill: (page: Page, jobKey: string, ctx: FillContext) => Promise<FillResult>;
+  /**
+   * What to do about the site's captcha, from measurements on its live forms: how many times the
+   * form may be opened when a captcha blocks it (2 when not set), and whether even the first try
+   * needs a residential address.
+   */
+  captcha?: { tries: number; proxyFirst: boolean };
 }
 
 /** Collects what a fill did, and builds its result with a screenshot of the form. */
@@ -72,7 +78,8 @@ export function fillReport(page: Page, formSelector: string) {
      * still proves the last step would work.
      */
     async dryRun(submit: Locator): Promise<FillResult> {
-      const clickable = await submit.click({ trial: true, timeout: 10_000 }).then(() => true, () => false);
+      // The same wait the real click gets: some forms keep Submit disabled while the resume uploads.
+      const clickable = await submit.click({ trial: true, timeout: 30_000 }).then(() => true, () => false);
       return clickable
         ? this.done("dry_run", "Filled the form without submitting.")
         : this.done("failed", "The form was filled, but its Submit button couldn't be clicked.");

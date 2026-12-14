@@ -29,8 +29,12 @@ export function pause(page: Page, min = 250, max = 700): Promise<void> {
 }
 
 const SOLVER_GRACE_MS = 40_000;
-/** How long a challenge may sit unsolved, with no solver working on it, before the attempt gives up. */
-const STUCK_MS = 15_000;
+/**
+ * How long a challenge may sit with no solver working on it before the attempt gives up. The
+ * solver announces itself within a second on a captcha it can handle and never on one it can't,
+ * so a longer wait only takes time from the next try.
+ */
+const STUCK_MS = 8_000;
 
 /**
  * Waits after Submit for the first outcome whose check resolves. While Browserbase is solving a

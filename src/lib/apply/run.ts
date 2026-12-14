@@ -27,6 +27,17 @@ function browserError(e: unknown): string {
   return `${first.slice(0, 200)}${waiting ? ` (${waiting.slice(0, 120)})` : ""}`;
 }
 
+/** The reason for an attempt that took more than one browser try because of a captcha. */
+function afterRetries(result: FillResult, tries: number): string {
+  if (result.status === "submitted") return `${result.reason} It went through on try ${tries}, after a captcha blocked the ${tries === 2 ? "first" : "earlier ones"}.`;
+  return result.captcha ? `Tried ${tries} times. ${result.reason}` : result.reason;
+}
+
+/** How long one more browser try may take: opening the form, filling it and waiting for the outcome. */
+const TRY_MS = 70_000;
+/** How long an application may run when the caller sets no deadline; routes stop at 300 seconds. */
+const RUN_MS = 250_000;
+
 const held = (count: number) => `${count} ${count === 1 ? "question" : "questions"} only you can answer.`;
 
 /**
@@ -38,8 +49,10 @@ export async function applyToJob(
   userId: string,
   jobKey: string,
   mode: Mode,
-  options: { tailor?: boolean } = {},
+  options: { tailor?: boolean; deadline?: number } = {},
 ): Promise<AttemptResult> {
+  /** When the work must be finished (epoch ms), so a retry isn't cut off by the route's time limit. */
+  const deadline = options.deadline ?? Date.now() + RUN_MS;
   /** This job can't be applied to: recorded, so the queue leaves it alone for a while. */
   const skip = async (reason: string): Promise<AttemptResult> => {
     const id = await saveAttempt(userId, jobKey, mode, { status: "skipped", reason });
@@ -102,19 +115,23 @@ export async function applyToJob(
     );
 
     if (!(await reserve(userId, "browser"))) return blocked(`LeoPad has opened ${LIMITS.browser} application forms for you today. Try again tomorrow.`);
-    // A captcha stops the form before it is sent, so one more try can't apply twice. The retry
-    // goes through a residential proxy, which captchas trust more than a data-center address.
+    // A captcha stops the form before it is sent, so trying again can't apply twice. Each try is a
+    // new browser; retries go through a residential proxy, which captchas trust more than a
+    // data-center address, and get a different address every time.
+    const maxTries = mode === "submit" ? adapter.captcha?.tries ?? 2 : 1;
     let result: FillResult | null = null;
     let sessionId: string | null = null;
-    for (const retry of [false, true]) {
-      if (retry && !(result?.captcha && mode === "submit" && (await reserve(userId, "browser")))) break;
-      const remote = await openBrowser({ proxies: retry }).catch((e: unknown) => e as Error);
+    let tries = 0;
+    while (tries < maxTries) {
+      if (tries > 0 && !(result?.captcha && Date.now() + TRY_MS < deadline && (await reserve(userId, "browser")))) break;
+      const remote = await openBrowser({ proxies: tries > 0 || Boolean(adapter.captcha?.proxyFirst) }).catch((e: unknown) => e as Error);
       if (remote instanceof Error) {
         if (result) break;
         const reason = `Couldn't start the browser: ${remote.message.slice(0, 200)}`;
         const id = await saveAttempt(userId, jobKey, mode, { status: "failed", reason });
         return { id, status: "failed", reason, usedBrowser: true };
       }
+      tries++;
       sessionId = remote.sessionId;
       let page: Page | null = null;
       try {
@@ -137,15 +154,8 @@ export async function applyToJob(
       } finally {
         await remote.close();
       }
-      if (retry) {
-        result = {
-          ...result,
-          reason: result.status === "submitted"
-            ? `${result.reason} It went through on a second try, after a captcha blocked the first.`
-            : result.captcha ? `${result.reason.replace(/\.?$/, "")} (on both tries).` : result.reason,
-        };
-      }
     }
+    if (result && tries > 1) result = { ...result, reason: afterRetries(result, tries) };
     if (!result) throw new Error("unreachable");
     // A dry run only reports; it never leaves questions waiting on the user.
     if (mode === "submit") for (const q of result.unanswered) await recordQuestion(userId, q.label, q.options, jobKey, job.company);

@@ -194,4 +194,10 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
   return report.unconfirmed("Ashby", '[aria-invalid="true"], [class*="_error_"]');
 }
 
-export const ashby: FormAdapter = { questions: ashbyQuestions, fill: fillAshby };
+/**
+ * Each employer picks how strict Ashby's reCAPTCHA is. On the strict ones Google showed a picture
+ * test to about 6 in 7 data-center browsers and 1 in 2 residential ones, decided anew for every
+ * browser, and Browserbase's solver doesn't act on it. So every try uses a residential address,
+ * and a blocked try is repeated with a fresh one.
+ */
+export const ashby: FormAdapter = { questions: ashbyQuestions, fill: fillAshby, captcha: { tries: 4, proxyFirst: true } };

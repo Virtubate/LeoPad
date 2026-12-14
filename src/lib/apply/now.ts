@@ -16,8 +16,10 @@ export async function startApplying(userId: string, count: number): Promise<{ st
   const jobs = status.upNext.slice(0, Math.min(Math.max(count, 1), TOP_COUNT, room));
   if (!jobs.length) return { error: "No reviewed good fits are waiting. The AI adds more as it reads your matches.", status: 409 };
   after(async () => {
+    // One time limit for the whole batch: the route that started it stops at 300 seconds.
+    const deadline = Date.now() + 270_000;
     for (const job of jobs) {
-      const result = await applyToJob(userId, job.jobKey, "submit").catch((e) => ({ status: "failed", reason: String(e) }));
+      const result = await applyToJob(userId, job.jobKey, "submit", { deadline }).catch((e) => ({ status: "failed", reason: String(e) }));
       console.log("apply now:", job.jobKey, result.status);
     }
   });

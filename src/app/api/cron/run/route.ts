@@ -32,6 +32,8 @@ async function runDiscover() {
 /** Syncs every inbox, emails new questions, tidies up, then sends at most one application. */
 async function runApply() {
   if (!(await acquireLock("cron", 290))) return { skipped: "already running" };
+  // Leaves room before maxDuration to record the attempt.
+  const deadline = Date.now() + 275_000;
   try {
     const accounts = await sql<{ user_id: string }>(
       "select user_id from email_accounts where status <> 'error' or last_sync_at < now() - interval '1 hour'",
@@ -43,7 +45,7 @@ async function runApply() {
       questionsEmailed += await sendQuestionEmails(a.user_id).catch(() => 0);
     }
     const maintenance = await runMaintenance().catch(() => null);
-    const step = await runScheduledStep();
+    const step = await runScheduledStep(deadline);
     return {
       ...maintenance,
       synced,
