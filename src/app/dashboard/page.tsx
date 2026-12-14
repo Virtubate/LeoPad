@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { getApplySettings } from "@/lib/autoapply/store";
 import { browserAvailable } from "@/lib/browser";
 import { sql } from "@/lib/db";
-import { BACKLOG_DAYS, DAILY_REVIEWS, fitStatus, REVIEW_POOL, reviewSummary } from "@/lib/fits";
+import { BACKLOG_DAYS, DAILY_REVIEWS, fitStatus, reviewSummary } from "@/lib/fits";
 import { jobsStatus } from "@/lib/jobs";
 import { computeMatches, listMatches, matchesAreStale } from "@/lib/matches";
 import { isProfileReady } from "@/lib/profile";
@@ -65,7 +65,7 @@ export default async function Dashboard() {
         <p className="text-sm text-slate-500">
           {fits.backlogFull &&
             `AI reviews are paused: ${summary.queued} fits already wait, more than ${BACKLOG_DAYS} days at your daily limit. `}
-          {!fits.backlogFull && fits.remaining > 0 && `${fits.remaining} of your top ${REVIEW_POOL} matches are still to be read. `}
+          {!fits.backlogFull && fits.remaining > 0 && `${fits.remaining} matches are still to be read. `}
           {summary.manual > 0 && `${summary.manual} good fits are on Lever or Ashby, which LeoPad can't apply to yet; use their Apply button.`}
         </p>
       )}

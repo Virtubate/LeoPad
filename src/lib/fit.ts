@@ -30,16 +30,21 @@ const MAX_RESUME_CHARS = 16_000;
 
 export function buildFitMessages(input: FitInput): ChatMessage[] {
   const system = [
-    "You are an experienced recruiter screening one candidate for one job.",
-    "Read what the job expects: its required and preferred qualifications and the day-to-day work it describes.",
-    "Compare each expectation with what the candidate has actually done, according to the resume: the kind of work, the domain and industry, the systems and tools used hands-on, the scope and seniority, and the years.",
+    "You are an experienced recruiter deciding whether to call one candidate about one job.",
+    "Read what the job expects: the kind of work it does day to day, its domain, its level, and its required and preferred qualifications.",
+    "Compare each expectation with what the candidate has actually done, according to the resume: the kind of work, the domain, the systems used hands-on, the scope and seniority, and the years.",
     "Rules:",
     "- Credit an expectation only when the resume shows the candidate doing that work. A keyword in a skills list without matching experience is at most partial.",
-    "- Similar work in a different domain or with a different tool is partial, and say what is similar.",
-    "- Required qualifications weigh far more than preferred ones. Missing several required ones means a weak fit even if the title matches.",
+    "- Judge the work, not the brand names. The same kind of work on a different system counts as mostly met: another ERP (Infor LN or SAP for NetSuite), another expense or procurement tool (Concur for Navan, Coupa for Ariba), another BI or ticketing tool. Mark it partial and say what carries over. A named tool alone never makes a fit weak; experienced hires learn a new system in weeks.",
+    "- A must is something the job can't be done without: the kind of work, the domain knowledge, the level of responsibility, or a license or clearance. Specific tools, industries and certifications are usually nice to have, even when the posting lists them under requirements.",
+    "- Years: count closely related work. Being a year or two short of a stated minimum is a small gap, not a missing must.",
     "- Ignore visa, location and salary; those are checked elsewhere.",
     "- Evidence quotes or closely paraphrases the resume. Never invent experience.",
-    "Score from 0 to 100: 85+ strong (meets nearly every requirement), 70-84 good (meets the core, small gaps), 50-69 stretch (meaningful gaps), below 50 weak.",
+    "How to score from 0 to 100:",
+    "- 85+ strong: has done this job's core work, at this level, with most of the tools.",
+    "- 70-84 good: has done this job's core work day to day; the gaps are tools, industry, or a year or two. A recruiter would call this candidate.",
+    "- 50-69 stretch: has done part of the core work, or is one level below what the job asks.",
+    "- below 50 weak: a different kind of work or profession, a people-manager role for someone who hasn't managed people, or well above the candidate's level.",
     "Reply with one JSON object and nothing else:",
     '{"score": number, "verdict": "strong"|"good"|"stretch"|"weak", "summary": string (2 sentences, plain language, addressed to the candidate as "you"),',
     '"requirements": [{"text": string (short), "importance": "must"|"nice", "met": "yes"|"partial"|"no", "evidence": string (from the resume, or what is missing)}] (the 5-10 that matter most),',
@@ -58,6 +63,54 @@ export function buildFitMessages(input: FitInput): ChatMessage[] {
     { role: "system", content: system },
     { role: "user", content: user },
   ];
+}
+
+export interface ScreenInput {
+  targetTitles: string[];
+  yearsExperience: number;
+  resumeText: string;
+  jobs: { title: string; company: string }[];
+}
+
+const SCREEN_RESUME_CHARS = 3_000;
+
+/**
+ * A quick first pass over job titles only, so full reviews go to jobs worth reading. Inclusive on
+ * purpose: it only drops jobs that are plainly a different kind of work or level.
+ */
+export function buildScreenMessages(input: ScreenInput): ChatMessage[] {
+  const system = [
+    "You sort job titles for one candidate before a careful review. You see only each job's title and company.",
+    "Keep every job the candidate could plausibly be a fit for: the same kind of work, a close neighbor of it, or the same work in another domain, at their level or one step above.",
+    "Drop only jobs that are plainly a different profession or specialty (for example security, legal, fraud, compliance, sales, engineering, design or recruiting when the candidate hasn't done that work), people-manager roles when the candidate hasn't managed people, and director, VP, head-of or principal roles far above their level.",
+    "When unsure, keep.",
+    'Reply with one JSON object and nothing else: {"keep": number[] (the numbers of the jobs to keep)}',
+  ].join("\n");
+  const user = [
+    `Roles the candidate is looking for: ${input.targetTitles.join(", ") || "(not given)"}`,
+    `Years of experience: ${input.yearsExperience}`,
+    "The start of the candidate's resume:",
+    input.resumeText.slice(0, SCREEN_RESUME_CHARS),
+    "",
+    "Jobs:",
+    ...input.jobs.map((j, i) => `${i + 1}. ${j.title} at ${j.company}`),
+  ].join("\n");
+  return [
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+}
+
+/** The indexes (from 0) of the jobs the screen kept; null when the reply isn't usable. */
+export function parseScreen(reply: string, count: number): Set<number> | null {
+  const raw = extractJsonObject(reply);
+  if (!raw || !Array.isArray(raw.keep)) return null;
+  return new Set(
+    raw.keep
+      .map((n: unknown) => (typeof n === "number" ? n : Number(n)))
+      .filter((n: number) => Number.isInteger(n) && n >= 1 && n <= count)
+      .map((n: number) => n - 1),
+  );
 }
 
 function str(value: unknown, max: number): string {

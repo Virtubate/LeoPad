@@ -1,16 +1,16 @@
 import "server-only";
 import { getApplySettings } from "./autoapply/store";
 import { sql } from "./db";
-import { buildFitMessages, parseFitReview, sampleFitReview, type FitReview } from "./fit";
+import { buildFitMessages, buildScreenMessages, parseFitReview, parseScreen, sampleFitReview, type FitReview } from "./fit";
 import { FORM_SOURCES } from "./form-sources";
 import { callOpenRouter, openRouterConfig } from "./openrouter";
 import { redactContact } from "./privacy";
 import { hasAiConsent } from "./profiles-store";
 import { LIMITS, release, reserve, usedToday } from "./quota";
 
-/** Only the best keyword matches get a full review; the rest are unlikely to be worth applying to. */
-export const REVIEW_POOL = 200;
 export const BATCH_SIZE = 4;
+/** Job titles per quick screen; only the ones it keeps get a full review. */
+export const SCREEN_SIZE = 40;
 export const DAILY_REVIEWS = LIMITS.fit;
 /** Reviews pause while the queue holds this many days of auto-applications, so AI spend isn't wasted on a backlog. */
 export const BACKLOG_DAYS = 3;
@@ -24,25 +24,76 @@ export interface FitStatus {
   backlogFull: boolean;
 }
 
-async function pendingKeys(userId: string, limit: number): Promise<string[]> {
-  const rows = await sql<{ job_key: string }>(
-    `select p.job_key from (
-       select m.job_key, m.score, j.source from matches m
-       join jobs j on j.key = m.job_key and j.active
-       left join applications a on a.user_id = m.user_id and a.job_key = m.job_key
-       where m.user_id = $1 and (a.status is null or a.status = 'saved')
-       order by m.score desc limit ${REVIEW_POOL}
-     ) p
-     where not exists (select 1 from job_fits f where f.user_id = $1 and f.job_key = p.job_key)
-     order by (p.source = any($3::text[])) desc, p.score desc limit $2`,
+/**
+ * Open matches with no full review yet, best keyword score first and jobs auto-apply can send ahead
+ * of the rest. "kept": the title screen kept them; "unscreened": the screen hasn't seen them.
+ */
+async function candidates(userId: string, which: "kept" | "unscreened", limit: number): Promise<{ key: string; title: string; company: string }[]> {
+  const screen = which === "kept"
+    ? "exists (select 1 from job_screens s where s.user_id = m.user_id and s.job_key = m.job_key and s.keep)"
+    : "not exists (select 1 from job_screens s where s.user_id = m.user_id and s.job_key = m.job_key)";
+  return sql<{ key: string; title: string; company: string }>(
+    `select j.key, j.title, j.company from matches m
+     join jobs j on j.key = m.job_key and j.active
+     left join applications a on a.user_id = m.user_id and a.job_key = m.job_key
+     where m.user_id = $1 and (a.status is null or a.status = 'saved')
+       and not exists (select 1 from job_fits f where f.user_id = m.user_id and f.job_key = m.job_key)
+       and ${screen}
+     order by (j.source = any($3::text[])) desc, m.score desc limit $2`,
     [userId, limit, [...FORM_SOURCES]],
   );
-  return rows.map((r) => r.job_key);
+}
+
+async function countCandidates(userId: string): Promise<number> {
+  const [row] = await sql<{ n: number }>(
+    `select count(*)::int as n from matches m
+     join jobs j on j.key = m.job_key and j.active
+     left join applications a on a.user_id = m.user_id and a.job_key = m.job_key
+     where m.user_id = $1 and (a.status is null or a.status = 'saved')
+       and not exists (select 1 from job_fits f where f.user_id = m.user_id and f.job_key = m.job_key)
+       and not exists (select 1 from job_screens s where s.user_id = m.user_id and s.job_key = m.job_key and not s.keep)`,
+    [userId],
+  );
+  return row?.n ?? 0;
+}
+
+/** Runs the quick title screen over the next unscreened matches. Returns how many titles it judged. */
+async function screenNext(userId: string, resumeText: string, years: number): Promise<number> {
+  const jobs = await candidates(userId, "unscreened", SCREEN_SIZE);
+  if (!jobs.length) return 0;
+  const ai = openRouterConfig();
+  let keep: Set<number> | null = new Set(jobs.map((_, i) => i));
+  if (ai) {
+    if (!(await reserve(userId, "screen", 1))) return 0;
+    const [profile] = await sql<{ titles: string[] | null }>(
+      "select array(select jsonb_array_elements_text(data->'targetTitles')) as titles from profiles where user_id = $1",
+      [userId],
+    );
+    try {
+      keep = parseScreen(
+        await callOpenRouter(ai.apiKey, ai.model, buildScreenMessages({ targetTitles: profile?.titles ?? [], yearsExperience: years, resumeText, jobs }), { maxTokens: 800, timeoutMs: 80_000 }),
+        jobs.length,
+      );
+    } catch {
+      keep = null;
+    }
+    if (!keep) {
+      await release(userId, "screen", 1);
+      return 0;
+    }
+  }
+  await sql(
+    `insert into job_screens (user_id, job_key, keep)
+     select $1, k, k = any($3::text[]) from unnest($2::text[]) k
+     on conflict (user_id, job_key) do update set keep = excluded.keep, created_at = now()`,
+    [userId, jobs.map((j) => j.key), jobs.filter((_, i) => keep!.has(i)).map((j) => j.key)],
+  );
+  return jobs.length;
 }
 
 export async function fitStatus(userId: string): Promise<FitStatus> {
-  const [pending, reviewedToday, consented, settings] = await Promise.all([
-    pendingKeys(userId, REVIEW_POOL),
+  const [remaining, reviewedToday, consented, settings] = await Promise.all([
+    countCandidates(userId),
     usedToday(userId, "fit"),
     hasAiConsent(userId),
     getApplySettings(userId),
@@ -50,7 +101,7 @@ export async function fitStatus(userId: string): Promise<FitStatus> {
   const available = openRouterConfig() !== null || process.env.NODE_ENV !== "production";
   const backlogFull =
     settings.enabled && (await reviewSummary(userId, settings.minVerdict)).queued >= settings.dailyLimit * BACKLOG_DAYS;
-  return { remaining: pending.length, reviewedToday, available, consented, backlogFull };
+  return { remaining, reviewedToday, available, consented, backlogFull };
 }
 
 /** Reviews the next few unreviewed top matches against the user's resume. */
@@ -66,10 +117,16 @@ export async function reviewNextBatch(userId: string): Promise<{ reviewed: numbe
   if (!profile?.resume_text) return { reviewed: 0, failed: 0, ...before, available: false };
 
   const ai = openRouterConfig();
-  const wanted = await pendingKeys(userId, BATCH_SIZE);
-  const granted = ai ? await reserve(userId, "fit", wanted.length) : wanted.length;
-  const keys = wanted.slice(0, granted);
   const resumeText = ai ? redactContact(profile.resume_text) : profile.resume_text;
+  let wanted = await candidates(userId, "kept", BATCH_SIZE);
+  // Screen more titles until there's a full batch to review or nothing left to screen.
+  for (let i = 0; i < 3 && wanted.length < BATCH_SIZE; i++) {
+    if (!(await screenNext(userId, resumeText, profile.years ?? 0))) break;
+    wanted = await candidates(userId, "kept", BATCH_SIZE);
+  }
+  if (!wanted.length) return { reviewed: 0, failed: 0, ...(await fitStatus(userId)) };
+  const granted = ai ? await reserve(userId, "fit", wanted.length) : wanted.length;
+  const keys = wanted.slice(0, granted).map((j) => j.key);
   const jobs = await sql<{ key: string; title: string; company: string; description: string }>(
     "select key, title, company, description from jobs where key = any($1::text[])",
     [keys],
@@ -128,4 +185,5 @@ export async function reviewSummary(userId: string, minVerdict: string): Promise
 
 export async function clearFits(userId: string): Promise<void> {
   await sql("delete from job_fits where user_id = $1", [userId]);
+  await sql("delete from job_screens where user_id = $1", [userId]);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFitMessages, parseFitReview, requirementSentences, sampleFitReview, verdictFor } from "@/lib/fit";
+import { buildFitMessages, buildScreenMessages, parseFitReview, parseScreen, requirementSentences, sampleFitReview, verdictFor } from "@/lib/fit";
 
 const JOB = {
   title: "Sr. Analyst Business Systems",
@@ -81,5 +81,20 @@ describe("sample review", () => {
     expect(byText("Strong SQL").met).not.toBe("no");
     expect(byText("Salesforce").met).toBe("no");
     expect(review.summary).toMatch(/^Sample review/);
+  });
+});
+
+describe("title screen", () => {
+  it("numbers the jobs and reads back which to keep", () => {
+    const [system, user] = buildScreenMessages({
+      targetTitles: ["Business Systems Analyst"],
+      yearsExperience: 4,
+      resumeText: "Finance systems analyst",
+      jobs: [{ title: "Business Systems Analyst", company: "Veeva" }, { title: "Fraud Analyst", company: "Plaid" }],
+    });
+    expect(system.content).toMatch(/When unsure, keep/);
+    expect(user.content).toContain("2. Fraud Analyst at Plaid");
+    expect(parseScreen('{"keep": [1, "3", 9, 0]}', 3)).toEqual(new Set([0, 2]));
+    expect(parseScreen("no json", 3)).toBeNull();
   });
 });
