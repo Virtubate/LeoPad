@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { runScheduledStep } from "@/lib/apply/schedule";
 import { sql } from "@/lib/core/db";
 import { error } from "@/lib/core/http";
+import { isLive } from "@/lib/core/live";
 import { syncInbox } from "@/lib/inbox/inbox";
 import { acquireLock, releaseLock } from "@/lib/core/locks";
 import { runMaintenance } from "@/lib/core/maintenance";
@@ -48,6 +49,7 @@ async function runApply() {
     const step = await runScheduledStep(deadline);
     return {
       ...maintenance,
+      live: isLive(),
       synced,
       questionsEmailed,
       applied: step.result ? { status: step.result.status, reason: step.result.reason, tried: step.tried } : null,

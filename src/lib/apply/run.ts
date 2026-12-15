@@ -8,6 +8,7 @@ import { getApplicationProfile } from "@/lib/profile/application-store";
 import { findDuplicateSubmission, type Status } from "./applications";
 import { browserAvailable, openBrowser } from "./browser";
 import { sql } from "@/lib/core/db";
+import { isLive, NOT_LIVE } from "@/lib/core/live";
 import { waitForCode } from "@/lib/inbox/inbox";
 import { acquireLock, releaseLock } from "@/lib/core/locks";
 import { roleKey } from "@/lib/matching/match";
@@ -63,6 +64,7 @@ export async function applyToJob(
   const blocked = (reason: string): AttemptResult => ({ id: null, status: "skipped", reason, blocked: true });
 
   const adapter = formAdapter(jobKey);
+  if (mode === "submit" && !isLive()) return blocked(NOT_LIVE);
   if (!browserAvailable()) return blocked("The browser service isn't set up yet.");
   if (!adapter) return { id: null, status: "skipped", reason: PAUSED_SOURCES[jobKey.split(":")[0]] ?? "Auto-apply works on Greenhouse and Ashby jobs." };
   if (!(await acquireLock(`apply:${userId}`, 600))) return { ...blocked("Another application for you is already running."), busy: true };

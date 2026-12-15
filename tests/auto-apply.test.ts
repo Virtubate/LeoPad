@@ -6,6 +6,7 @@ import { ashbyIds } from "@/lib/apply/forms/ashby";
 import { cardQuestions } from "@/lib/apply/forms/lever";
 import { queueDay, retryAt, validTimeZone } from "@/lib/apply/top";
 import { formSource } from "@/lib/apply/form-sources";
+import { isLive } from "@/lib/core/live";
 import { classifyEmail, extractCode, matchApplication } from "@/lib/inbox/classify";
 import { extractPdfText } from "@/lib/profile/resume";
 import { renderResumePdf } from "@/lib/documents/resume-pdf";
@@ -112,6 +113,25 @@ describe("form sources", () => {
       { name: "cards[card-1][field0]", type: "multiple-choice", label: "Do you require sponsorship?", required: true, options: ["Yes", "No"] },
       { name: "cards[card-1][field1]", type: "textarea", label: "Anything else?", required: false, options: [] },
     ]);
+  });
+});
+
+describe("isLive", () => {
+  it("is on only when the deployment says so", () => {
+    const before = process.env.LEOPAD_LIVE;
+    try {
+      delete process.env.LEOPAD_LIVE;
+      expect(isLive()).toBe(false);
+      for (const value of ["", "0", "true", "yes"]) {
+        process.env.LEOPAD_LIVE = value;
+        expect(isLive()).toBe(false);
+      }
+      process.env.LEOPAD_LIVE = "1";
+      expect(isLive()).toBe(true);
+    } finally {
+      if (before === undefined) delete process.env.LEOPAD_LIVE;
+      else process.env.LEOPAD_LIVE = before;
+    }
   });
 });
 

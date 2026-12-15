@@ -16,6 +16,16 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
+## Working safely
+
+Applications can't be taken back, so:
+
+- Never test as a real user or against the production database. Use `npm run dev` (the `dev` database) and the test user from `scripts/seed-test-user.mjs`. See Environments in `docs/architecture.md`.
+- Run scripts that need a database as `node scripts/with-env.mjs <env file> <command>`, never with a bare `node --env-file`: the shell may carry production's `DATABASE_URL`, and it wins over the file.
+- Production is read-only for you (`.env.prod`, queries only), apart from deploys the user approves.
+- If you find a bug that could send a wrong or weaker application, pause sending first (`node scripts/with-env.mjs .env.prod node scripts/pause.mjs on`, with the user's approval), then fix it, then resume.
+- Never make the app send something lesser when a step fails (the uploaded resume when tailoring failed, a blank for an answer). Stop that application and say why.
+
 ## LeoPad notes
 
 - Read `docs/architecture.md` before changing data flow or the schema.

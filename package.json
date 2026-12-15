@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/with-env.mjs .env.local next dev",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "lint": "eslint",

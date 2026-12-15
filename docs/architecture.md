@@ -118,6 +118,17 @@ Questions nobody but the user can answer are emailed to the user's application i
 
 Every question recorded for any user is also added to `question_bank` (label and choices only, with a count of how many users' forms asked it). The Answers page lists the bank questions a user hasn't met yet, so anyone can answer them before a form asks.
 
+## Environments
+
+There is one live copy of LeoPad and everything else is a test copy. Two switches keep them apart:
+
+- **Acting on the outside world** (`core/live.ts`). Only a deployment with `LEOPAD_LIVE=1` submits applications and sends email. Every other copy fills forms and stops: `applyToJob` in submit mode returns "This is a test copy of LeoPad" before anything else, and no question emails go out. Production sets the variable; nothing else does.
+- **Which database** (`core/db.ts`, the `environment` table). A database says what it is; a new one counts as production. A copy that isn't live refuses to use a production database at its first query, so a dev server or a test started with the wrong `DATABASE_URL` reads and writes nothing. Tests always run on an in-memory database (`vitest.config.mts`).
+
+Development uses the Neon branch `dev`, a copy of production marked 'dev', with auto-apply off for the copied users (`scripts/prepare-dev-db.mjs`; run it again after resetting the branch from production). `.env.local` points at it and `npm run dev` loads that file over whatever the shell has set (`scripts/with-env.mjs`), because a shell can still carry production's `DATABASE_URL` and both Node and Next.js let the shell win. `.env.prod` holds the production connection for read-only checks and `scripts/pause.mjs`; nothing loads it unless a command names it. Migrations are applied to `dev` first (`node scripts/with-env.mjs .env.local node scripts/migrate.mjs`) and reach production with the deploy, whose build runs them.
+
+Pipeline testing is done as the made-up test user (`scripts/seed-test-user.mjs` creates it on the local server through the app's own routes; its sign-in is in `.leopad-test-user`), never as a real user: a real user's allowances, queue and documents are theirs.
+
 ## Known limits
 
 - Picture captchas can't be solved: Browserbase's solver handles a standard reCAPTCHA box but doesn't act on the invisible captchas these forms run on Submit, and its "Verified" browser needs an Enterprise plan. LeoPad can only avoid being shown one. Measured on live forms in December 2026 with the request that sends the application blocked:
