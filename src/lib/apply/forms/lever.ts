@@ -104,7 +104,7 @@ async function chooseLocation(page: Page, profile: ApplicationProfile): Promise<
 /** Fills a Lever application form; submits it when ctx.submit is set. */
 async function fillLever(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
   const ids = leverIds(jobKey)!;
-  const report = fillReport(page, "form#application-form, form");
+  const report = fillReport(page, "form#application-form, form", ctx);
   const { answers, unanswered } = report;
   const done = report.done.bind(report);
   /** A built-in field is known by its standard name first, then by the label this form gives it. */

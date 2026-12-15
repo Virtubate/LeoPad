@@ -7,6 +7,7 @@
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "lint": "eslint",
+    "migrate:dev": "node scripts/with-env.mjs .env.local node scripts/migrate.mjs --expect dev",
     "test": "vitest run",
     "test:forms": "node scripts/test-forms.mjs",
     "typecheck": "tsc --noEmit"

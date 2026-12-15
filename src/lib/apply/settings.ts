@@ -17,13 +17,15 @@ export interface ApplySettingsView extends ApplySettings {
   timeZone: string;
   /** Why scheduled applications can't go out right now, or null. */
   stoppedReason: string | null;
+  /** Why the watchdog stopped all sending, or null. Stays until the user resumes. */
+  haltedReason: string | null;
 }
 
 export const DEFAULT_TIME_ZONE = "America/Los_Angeles";
 
 export async function getApplySettings(userId: string): Promise<ApplySettingsView> {
-  const [row] = await sql<{ enabled: boolean; daily_limit: number; min_verdict: string; paused_until: Date | null; skip_companies: string[]; time_zone: string; stopped_reason: string | null }>(
-    "select enabled, daily_limit, min_verdict, case when paused_until > now() then paused_until end as paused_until, skip_companies, time_zone, stopped_reason from apply_settings where user_id = $1",
+  const [row] = await sql<{ enabled: boolean; daily_limit: number; min_verdict: string; paused_until: Date | null; skip_companies: string[]; time_zone: string; stopped_reason: string | null; halted_reason: string | null }>(
+    "select enabled, daily_limit, min_verdict, case when paused_until > now() then paused_until end as paused_until, skip_companies, time_zone, stopped_reason, halted_reason from apply_settings where user_id = $1",
     [userId],
   );
   return {
@@ -34,6 +36,7 @@ export async function getApplySettings(userId: string): Promise<ApplySettingsVie
     skipCompanies: row?.skip_companies ?? [],
     timeZone: row?.time_zone ?? DEFAULT_TIME_ZONE,
     stoppedReason: row?.stopped_reason ?? null,
+    haltedReason: row?.halted_reason ?? null,
   };
 }
 
@@ -62,6 +65,26 @@ export async function saveTimeZone(userId: string, timeZone: string): Promise<vo
 /** Records why scheduled applications can't go out for the user, or clears it with null. */
 export async function setStoppedReason(userId: string, reason: string | null): Promise<void> {
   await sql("update apply_settings set stopped_reason = $2 where user_id = $1 and stopped_reason is distinct from $2", [userId, reason]);
+}
+
+export const HALTED_ELSEWHERE = "LeoPad stopped sending because an application went out incomplete. Nothing more is sent until that is looked at.";
+
+/**
+ * Stops all sending after an application went out incomplete. The cause is most likely in the
+ * code, so it would hit everyone: the user it happened to gets the details, everyone else a
+ * short notice. Each user's halt stays until they resume.
+ */
+export async function haltSending(userId: string, reason: string): Promise<void> {
+  await sql(
+    `update apply_settings set halted_reason = case when user_id = $1 then $2 else $3 end, halted_at = now()
+     where halted_reason is null`,
+    [userId, reason, HALTED_ELSEWHERE],
+  );
+}
+
+/** Lets sending continue after a halt. */
+export async function clearHalt(userId: string): Promise<void> {
+  await sql("update apply_settings set halted_reason = null, halted_at = null where user_id = $1", [userId]);
 }
 
 /** Pauses scheduled applications until `until`, or resumes them when null. */

@@ -204,7 +204,7 @@ const CODE_PROMPT = /(security|verification) code/i;
 /** Fills a Greenhouse application form; submits it when ctx.submit is set. */
 async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
   const ids = greenhouseIds(jobKey)!;
-  const report = fillReport(page, "form#application-form, form");
+  const report = fillReport(page, "form#application-form, form", ctx);
   const { answers, unanswered, stuck } = report;
   const done = report.done.bind(report);
 
@@ -228,6 +228,7 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
       await pause(page, 150, 450);
       const label = field.label;
       if (field.kind === "file") {
+        if (field.id === "cover_letter") report.slots.coverLetter = true;
         if (field.id === "resume") {
           await page.locator('[id="resume"]').setInputFiles({ name: ctx.resume.name, mimeType: "application/pdf", buffer: ctx.resume.buffer });
           answers.push({ label: "Resume", value: ctx.resume.name });

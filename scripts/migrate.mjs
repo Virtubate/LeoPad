@@ -14,6 +14,17 @@ if (url === "" || files.length === 0) {
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED?.trim() || url });
 await client.connect();
 try {
+  // `--expect dev` refuses any database that doesn't say it is the dev one, so a migration being
+  // tried out can't land on production through a wrong DATABASE_URL.
+  const expect = process.argv.includes("--expect") ? process.argv[process.argv.indexOf("--expect") + 1] : null;
+  if (expect) {
+    const name = await client.query("select name from environment").then((r) => r.rows[0]?.name ?? "production", () => "production");
+    if (name !== expect) {
+      console.error(`migrate: refused. This database says it is '${name}', not '${expect}'.`);
+      process.exit(1);
+    }
+    console.log(`migrate: database is '${name}'`);
+  }
   await client.query("set lock_timeout = '60s'");
   await client.query("select pg_advisory_lock(7272741)");
   await client.query(

@@ -22,7 +22,7 @@ export async function runScheduledStep(deadline?: number): Promise<{ userId: str
   const users = await sql<{ user_id: string; daily_limit: number; min_verdict: string }>(
     `select s.user_id, s.daily_limit, s.min_verdict from apply_settings s
      join application_profiles p on p.user_id = s.user_id and p.complete
-     where s.enabled and (s.paused_until is null or s.paused_until <= now())
+     where s.enabled and s.halted_reason is null and (s.paused_until is null or s.paused_until <= now())
        and (select count(*) from apply_attempts t where t.user_id = s.user_id and t.mode = 'submit'
             and t.status = 'submitted' and t.created_at >= ${dayStart("s.time_zone")}) < s.daily_limit
      order by (select max(created_at) from apply_attempts t where t.user_id = s.user_id) asc nulls first`,

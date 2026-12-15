@@ -15,7 +15,10 @@ import { roleKey } from "@/lib/matching/match";
 import { getProfile } from "@/lib/profile/store";
 import { LIMITS, reserve } from "@/lib/core/quota";
 import { markApplied, saveAttempt, type AttemptResult, type JobRow, type Mode } from "./attempts";
+import { auditSubmission } from "./audit";
+import { packageProblems } from "./checklist";
 import { documentsFor } from "./documents";
+import { getApplySettings } from "./settings";
 import { formAdapter } from "@/lib/apply/forms";
 import { PAUSED_SOURCES } from "./form-sources";
 import { conflictReason } from "./rules";
@@ -65,6 +68,10 @@ export async function applyToJob(
 
   const adapter = formAdapter(jobKey);
   if (mode === "submit" && !isLive()) return blocked(NOT_LIVE);
+  if (mode === "submit") {
+    const { haltedReason } = await getApplySettings(userId);
+    if (haltedReason) return blocked(haltedReason);
+  }
   if (!browserAvailable()) return blocked("The browser service isn't set up yet.");
   if (!adapter) return { id: null, status: "skipped", reason: PAUSED_SOURCES[jobKey.split(":")[0]] ?? "Auto-apply works on Greenhouse and Ashby jobs." };
   if (!(await acquireLock(`apply:${userId}`, 600))) return { ...blocked("Another application for you is already running."), busy: true };
@@ -110,11 +117,30 @@ export async function applyToJob(
     }
 
     const focusRole = search?.targetTitles.find((t) => job.title.toLowerCase().includes(t.toLowerCase())) ?? job.title;
-    const docs = await documentsFor(userId, job, options.tailor ?? profile.documents.tailorResume, focusRole);
+    const wantsTailoring = options.tailor ?? profile.documents.tailorResume;
+    // A cover letter is written with the tailored resume, so it can only be asked for with tailoring on.
+    const wantsCoverLetter = wantsTailoring && profile.documents.coverLetter;
+    const docs = await documentsFor(userId, job, wantsTailoring, focusRole);
     if (!docs) return blocked("Upload your resume again in Settings so LeoPad has the PDF.");
     if ("error" in docs) {
       const reason = `LeoPad couldn't tailor your resume for this job, and it doesn't send the plain one while tailoring is on. ${docs.error}`;
       if (docs.forUser) return blocked(reason);
+      return { id: await saveAttempt(userId, jobKey, mode, { status: "failed", reason }), status: "failed", reason };
+    }
+    // The checklist: the one gate every application passes before a browser opens. The steps above
+    // already stop for each of these; this holds even if one of them is changed and stops doing so.
+    const problems = packageProblems({
+      jobKey,
+      jobOpen: job.active,
+      openQuestions: open.length,
+      wantsTailoring,
+      wantsCoverLetter,
+      tailoredFor: docs.tailoredFor,
+      resumeIsPdf: docs.resume.buffer.subarray(0, 4).toString("latin1") === "%PDF",
+      coverLetterWritten: docs.coverLetter !== null,
+    });
+    if (problems.length) {
+      const reason = `Not sent: the application wasn't complete. ${problems.join(" ")}`;
       return { id: await saveAttempt(userId, jobKey, mode, { status: "failed", reason }), status: "failed", reason };
     }
     const [{ resume_text: resumeText } = { resume_text: "" }] = await sql<{ resume_text: string }>(
@@ -151,7 +177,7 @@ export async function applyToJob(
           answer: engine.answer,
           currentStart: parseMonthYear(profile.background.currentStart) ?? currentRoleStart(resumeText),
           resume: docs.resume,
-          coverLetter: profile.documents.coverLetter ? docs.coverLetter : null,
+          coverLetter: wantsCoverLetter ? docs.coverLetter : null,
           submit: mode === "submit",
           getCode: (since) => waitForCode(userId, since),
         });
@@ -185,6 +211,9 @@ export async function applyToJob(
       resumePdf: sent("Resume") ? docs.resume.buffer : null,
       coverLetterPdf: sent("Cover letter") ? docs.coverLetter?.buffer ?? null : null,
     });
+    if (mode === "submit" && result.status === "submitted") {
+      await auditSubmission(userId, id, { wantsTailoring, wantsCoverLetter, coverLetterSlot: result.coverLetterSlot ?? false });
+    }
     return { id, status: result.status, reason: result.reason, usedBrowser: true };
   } finally {
     await releaseLock(`apply:${userId}`);

@@ -15,6 +15,8 @@ export interface AgentStatus {
   sentToday: number;
   /** Why scheduled applications can't go out right now, or null. */
   stoppedReason: string | null;
+  /** Why the watchdog stopped all sending, or null. */
+  haltedReason: string | null;
   recent: { company: string; title: string }[];
   upNext: { jobKey: string; title: string; company: string; verdict: string }[];
   questionsWaiting: number;
@@ -54,6 +56,7 @@ export async function agentStatus(userId: string): Promise<AgentStatus> {
     timeZone: settings.timeZone,
     sentToday: sent?.n ?? 0,
     stoppedReason: settings.stoppedReason,
+    haltedReason: settings.haltedReason,
     recent,
     upNext: next,
     questionsWaiting: questions?.n ?? 0,

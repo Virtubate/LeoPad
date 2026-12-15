@@ -5,6 +5,7 @@ import { agentStatus } from "@/lib/agent/status";
 import { currentUser } from "@/lib/core/auth";
 import { getProfile } from "@/lib/profile/store";
 import { AgentPanel } from "@/components/AgentPanel";
+import { HaltNotice } from "@/components/HaltNotice";
 import { TopBar } from "@/components/TopBar";
 import "./globals.css";
 
@@ -32,6 +33,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <body className="flex min-h-full font-sans">
           <main className="min-w-0 flex-1 px-5 py-6 md:px-8 print:p-0">
             <TopBar initials={initialsOf(saved?.profile.fullName ?? "", user.email)} activityBadge={status.questionsWaiting} />
+            {status.haltedReason && <HaltNotice reason={status.haltedReason} />}
             {children}
           </main>
           <AgentPanel status={status} />

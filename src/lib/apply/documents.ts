@@ -9,6 +9,8 @@ export interface Documents {
   resume: { name: string; buffer: Buffer };
   coverLetter: { name: string; buffer: Buffer } | null;
   tailoredId: string | null;
+  /** The job the resume was tailored for, read from the stored document; null for the uploaded resume. */
+  tailoredFor: string | null;
 }
 
 /** Tailoring is on and produced nothing. `forUser`: it will fail for every job until the user or the day changes something. */
@@ -26,16 +28,16 @@ const AUTO_TAILOR_CEILING = 80;
 const REUSE_DAYS = 14;
 
 /** The newest tailored version for this job that is still current: made after the profile last changed, and recent. */
-async function savedTailoring(userId: string, jobKey: string): Promise<{ id: string; doc: TailoredDocument } | null> {
-  const [row] = await sql<{ id: string; content: unknown }>(
-    `select d.id, d.content from tailored_documents d
+async function savedTailoring(userId: string, jobKey: string): Promise<{ id: string; doc: TailoredDocument; jobKey: string } | null> {
+  const [row] = await sql<{ id: string; content: unknown; job_key: string }>(
+    `select d.id, d.content, d.job_key from tailored_documents d
      join profiles p on p.user_id = d.user_id
      where d.user_id = $1 and d.job_key = $2 and d.created_at >= p.updated_at
        and d.created_at > now() - make_interval(days => $3)
      order by d.created_at desc limit 1`,
     [userId, jobKey, REUSE_DAYS],
   );
-  return row && isCurrentDocument(row.content) ? { id: row.id, doc: row.content } : null;
+  return row && isCurrentDocument(row.content) ? { id: row.id, doc: row.content, jobKey: row.job_key } : null;
 }
 
 /**
@@ -52,13 +54,16 @@ export async function documentsFor(userId: string, job: JobRow, tailor: boolean,
   const fullName = row?.data?.fullName ?? "";
   const name = (fullName || "Resume").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
   if (!tailor) {
-    return row?.resume_pdf ? { resume: { name: `${name}_Resume.pdf`, buffer: Buffer.from(row.resume_pdf) }, coverLetter: null, tailoredId: null } : null;
+    return row?.resume_pdf ? { resume: { name: `${name}_Resume.pdf`, buffer: Buffer.from(row.resume_pdf) }, coverLetter: null, tailoredId: null, tailoredFor: null } : null;
   }
   let tailored = await savedTailoring(userId, job.key);
   if (!tailored) {
     const result = await tailorForJob(userId, job.key, focusRole, AUTO_TAILOR_CEILING);
     if (!result.ok) return { error: result.error, forUser: result.status !== 502 && result.status !== 404 };
-    tailored = { id: result.id, doc: result.doc };
+    // Read back, not assumed: the checklist compares this with the job being applied to.
+    const [made] = await sql<{ job_key: string }>("select job_key from tailored_documents where id = $1 and user_id = $2", [result.id, userId]);
+    if (!made) return { error: "The tailored resume wasn't saved.", forUser: false };
+    tailored = { id: result.id, doc: result.doc, jobKey: made.job_key };
   }
   return {
     resume: { name: `${name}_Resume.pdf`, buffer: Buffer.from(await renderResumePdf(fullName, tailored.doc)) },
@@ -66,5 +71,6 @@ export async function documentsFor(userId: string, job: JobRow, tailor: boolean,
       ? { name: `${name}_Cover_Letter.pdf`, buffer: Buffer.from(await renderCoverLetterPdf(fullName, tailored.doc)) }
       : null,
     tailoredId: tailored.id,
+    tailoredFor: tailored.jobKey,
   };
 }

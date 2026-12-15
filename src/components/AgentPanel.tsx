@@ -70,7 +70,8 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
   const doneToday = status.sentToday >= status.dailyLimit;
   const saveSettings = (patch: Partial<typeof settings>) => act("settings", "/api/apply/settings", { ...settings, ...patch });
   const paused = status.enabled && status.pausedUntil;
-  const stopped = status.enabled && !paused && !doneToday ? status.stoppedReason : null;
+  const halted = status.enabled && Boolean(status.haltedReason);
+  const stopped = status.enabled && !halted && !paused && !doneToday ? status.stoppedReason : null;
 
   return (
     <aside className="sticky top-0 hidden h-screen w-72 shrink-0 flex-col border-l border-slate-200 bg-slate-50/70 xl:flex print:hidden">
@@ -81,8 +82,8 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
             <Switch on={status.enabled} disabled={busy !== null} onChange={(enabled) => saveSettings({ enabled })} />
           </div>
           <p className="mt-1.5 flex items-center gap-1.5 text-sm text-slate-600">
-            <span className={`h-2 w-2 rounded-full ${paused || stopped ? "bg-amber-400" : status.enabled ? "bg-emerald-500" : "bg-slate-300"}`} />
-            {paused ? `Paused until ${when(status.pausedUntil!)}` : status.enabled ? `${doneToday ? "Done for today" : stopped ? "Stopped" : "Applying"} · ${status.sentToday} of ${status.dailyLimit} today` : "Off. I only apply when you ask."}
+            <span className={`h-2 w-2 rounded-full ${halted ? "bg-red-500" : paused || stopped ? "bg-amber-400" : status.enabled ? "bg-emerald-500" : "bg-slate-300"}`} />
+            {halted ? `Stopped for a check · ${status.sentToday} of ${status.dailyLimit} today` : paused ? `Paused until ${when(status.pausedUntil!)}` : status.enabled ? `${doneToday ? "Done for today" : stopped ? "Stopped" : "Applying"} · ${status.sentToday} of ${status.dailyLimit} today` : "Off. I only apply when you ask."}
           </p>
           {stopped && <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-900">{stopped}</p>}
 
@@ -96,7 +97,7 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
               <button
                 type="button"
                 className="pill"
-                disabled={busy !== null || !status.upNext.length}
+                disabled={busy !== null || halted || !status.upNext.length}
                 onClick={() => act("send", "/api/apply/top", { count: 1 }, (d) => `Applying to ${(d.started as string[])[0]}. It shows in Activity in about a minute.`)}
               >
                 {busy === "send" ? "Starting…" : "Send next now"}

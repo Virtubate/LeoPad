@@ -110,7 +110,7 @@ async function pickOption(page: Page, input: Locator, typed: string, prefer: (op
 /** Fills an Ashby application form; submits it when ctx.submit is set. */
 async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<FillResult> {
   const ids = ashbyIds(jobKey)!;
-  const report = fillReport(page, ".ashby-application-form-container, form");
+  const report = fillReport(page, ".ashby-application-form-container, form", ctx);
   const { answers, unanswered, stuck } = report;
   const done = report.done.bind(report);
 
@@ -126,6 +126,7 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
   for (const field of fields) {
     await pause(page);
     const label = field.title;
+    if (field.type === "File" && isCoverLetter(field)) report.slots.coverLetter = true;
     const entry = page.locator(`[data-field-path="${field.path}"], fieldset:has(label[for="${field.path}"])`).first();
     if (!(await entry.count())) {
       if (field.required) unanswered.push({ label, options: field.options });

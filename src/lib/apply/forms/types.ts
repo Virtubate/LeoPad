@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright-core";
 import type { FormQuestion } from "@/lib/answers/rules";
 import type { ApplicationProfile } from "@/lib/profile/application-profile";
+import { formProblems } from "@/lib/apply/checklist";
 
 export interface FilledAnswer {
   label: string;
@@ -17,6 +18,8 @@ export interface FillResult {
   formScreenshot?: Buffer | null;
   /** A captcha challenge stopped the submission, so the form was never sent. */
   captcha?: boolean;
+  /** The form has a place to upload a cover letter. */
+  coverLetterSlot?: boolean;
 }
 
 /** What a form adapter needs to fill one application. */
@@ -50,10 +53,11 @@ export interface FormAdapter {
 }
 
 /** Collects what a fill did, and builds its result with a screenshot of the form. */
-export function fillReport(page: Page, formSelector: string) {
+export function fillReport(page: Page, formSelector: string, ctx: Pick<FillContext, "coverLetter">) {
   const answers: FilledAnswer[] = [];
   const unanswered: FormQuestion[] = [];
   const stuck: string[] = [];
+  const slots = { coverLetter: false };
   let formScreenshot: Buffer | null = null;
   const shot = async () => {
     const form = page.locator(formSelector).first();
@@ -66,12 +70,17 @@ export function fillReport(page: Page, formSelector: string) {
     unanswered,
     /** Required fields whose answer is known but the form wouldn't take it. */
     stuck,
+    /** Set `coverLetter` when the form has a place to upload one, whether or not it was filled. */
+    slots,
     /** Keeps a picture of the filled form, taken before Submit. */
     async captureForm(): Promise<void> {
       formScreenshot = await shot().catch(() => null);
     },
     async done(status: FillResult["status"], reason: string, captcha = false): Promise<FillResult> {
-      return { status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot, ...(captcha && { captcha }) };
+      return {
+        status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot,
+        coverLetterSlot: slots.coverLetter, ...(captcha && { captcha }),
+      };
     },
     /**
      * Ends a run that must not submit. Submit is checked without being clicked, so a dry run
@@ -94,15 +103,25 @@ export function fillReport(page: Page, formSelector: string) {
     /**
      * The result that stops a fill before Submit, or null when every required field is in. Questions
      * left for the user hold the job for their answers; a field the form wouldn't take is a failed
-     * attempt, never a question for the user, since the answer is already known.
+     * attempt, never a question for the user, since the answer is already known. Last, the documents:
+     * a form without its resume, or without the cover letter it has a place for, is not sent.
      */
     async incomplete(): Promise<FillResult | null> {
       if (unanswered.length) {
         return this.done("needs_answers", `${unanswered.length} ${unanswered.length === 1 ? "question" : "questions"} only you can answer.`);
       }
-      if (!stuck.length) return null;
-      const names = stuck.slice(0, 3).map((label) => `"${label.slice(0, 60)}"`).join(", ");
-      return this.done("failed", `The form didn't take the answer for ${names}${stuck.length > 3 ? ` and ${stuck.length - 3} more` : ""}. LeoPad will try again.`);
+      if (stuck.length) {
+        const names = stuck.slice(0, 3).map((label) => `"${label.slice(0, 60)}"`).join(", ");
+        return this.done("failed", `The form didn't take the answer for ${names}${stuck.length > 3 ? ` and ${stuck.length - 3} more` : ""}. LeoPad will try again.`);
+      }
+      const uploaded = (label: string) => answers.some((a) => a.label === label);
+      const problems = formProblems({
+        resumeUploaded: uploaded("Resume"),
+        coverLetterSlot: slots.coverLetter,
+        coverLetterExpected: ctx.coverLetter !== null,
+        coverLetterUploaded: uploaded("Cover letter"),
+      });
+      return problems.length ? this.done("failed", `Not sent: ${problems.join(" ")}`) : null;
     },
   };
 }
