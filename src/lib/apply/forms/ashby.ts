@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright-core";
 import type { ApplicationProfile } from "@/lib/profile/application-profile";
 import type { FormQuestion } from "@/lib/answers/rules";
+import { isCoverLetterPlace } from "@/lib/apply/checklist";
 import { pause, waitForOutcome, watchSolver } from "./captcha";
 import { fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
 
@@ -67,7 +68,9 @@ async function ashbyFields(jobKey: string): Promise<AshbyField[] | { error: stri
 const TEXT_TYPES = new Set(["String", "Email", "Phone", "LongText", "Number", "SocialLink", "Url"]);
 /** Link fields reject an address without its scheme ("www.linkedin.com/in/..."). */
 const withScheme = (value: string) => (/^https?:\/\//i.test(value) ? value : `https://${value.replace(/^\/+/, "")}`);
-const isCoverLetter = (f: AshbyField) => /cover letter/i.test(f.title);
+/** A place for the cover letter: a file field named for one, or a long text box that is the letter itself. */
+const isCoverLetter = (f: AshbyField) =>
+  isCoverLetterPlace({ kind: f.type === "File" ? "file" : f.type === "LongText" ? "longText" : "other", label: f.title });
 
 function locationAnswer(profile: ApplicationProfile): string | null {
   return profile.contact.city ? [profile.contact.city, profile.contact.state].filter(Boolean).join(", ") : null;
@@ -84,6 +87,8 @@ async function ashbyQuestions(jobKey: string): Promise<{ questions: FormQuestion
       if (field.path !== "_systemfield_resume" && !isCoverLetter(field)) return unsupported(field.title);
       continue;
     }
+    // A text box for the cover letter gets the letter, so it isn't a question for the answer engine.
+    if (isCoverLetter(field)) continue;
     questions.push({ label: field.title, options: field.options });
   }
   return { questions };
@@ -126,7 +131,7 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
   for (const field of fields) {
     await pause(page);
     const label = field.title;
-    if (field.type === "File" && isCoverLetter(field)) report.slots.coverLetter = true;
+    if (isCoverLetter(field)) report.slots.coverLetter = true;
     const entry = page.locator(`[data-field-path="${field.path}"], fieldset:has(label[for="${field.path}"])`).first();
     if (!(await entry.count())) {
       if (field.required) unanswered.push({ label, options: field.options });
@@ -135,13 +140,16 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
     if (field.type === "File") {
       const file = field.path === "_systemfield_resume" ? ctx.resume : isCoverLetter(field) ? ctx.coverLetter : null;
       if (file) {
-        await entry.locator('input[type="file"]').setInputFiles({ name: file.name, mimeType: "application/pdf", buffer: file.buffer });
-        answers.push({ label: file === ctx.resume ? "Resume" : "Cover letter", value: file.name });
+        await report.upload(file === ctx.resume ? "Resume" : "Cover letter", entry.locator('input[type="file"]'), entry, file);
       } else if (isCoverLetter(field) && field.required) {
         return done("failed", "This form requires a cover letter. Turn on resume tailoring so LeoPad writes one.");
       } else if (field.required) {
         return done("failed", unsupported(label).error);
       }
+      continue;
+    }
+    if (isCoverLetter(field) && ctx.coverLetter) {
+      await report.paste("Cover letter", entry.locator("textarea").first(), ctx.coverLetter.text);
       continue;
     }
 

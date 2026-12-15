@@ -18,7 +18,7 @@ export interface FillResult {
   formScreenshot?: Buffer | null;
   /** A captcha challenge stopped the submission, so the form was never sent. */
   captcha?: boolean;
-  /** The form has a place to upload a cover letter. */
+  /** The form has a place for a cover letter: the form filler saw one, or the site's own description lists one. */
   coverLetterSlot?: boolean;
 }
 
@@ -33,7 +33,13 @@ export interface FillContext {
   /** When the current job began, for the employment section. */
   currentStart: { month: string; year: string } | null;
   resume: { name: string; buffer: Buffer };
-  coverLetter: { name: string; buffer: Buffer } | null;
+  /** The letter as a PDF, and as text for a form that takes it in a text box. Null when none is to be sent. */
+  coverLetter: { name: string; buffer: Buffer; text: string } | null;
+  /**
+   * The job board's own description of the form lists a place for a cover letter (`places.ts`).
+   * Read apart from the page, so a place the form filler doesn't recognise still stops the application.
+   */
+  coverLetterPlace: boolean;
   submit: boolean;
   /** Resolves with the code from the application inbox, or null when none arrives. */
   getCode: (since: Date) => Promise<string | null>;
@@ -52,12 +58,20 @@ export interface FormAdapter {
   captcha?: { tries: number; proxyFirst: boolean };
 }
 
+/** The documents an application carries; also the labels they are recorded under. */
+type Document = "Resume" | "Cover letter";
+/** How long a form may take to show a file it was given. */
+const UPLOAD_MS = 30_000;
+
 /** Collects what a fill did, and builds its result with a screenshot of the form. */
-export function fillReport(page: Page, formSelector: string, ctx: Pick<FillContext, "coverLetter">) {
+export function fillReport(page: Page, formSelector: string, ctx: Pick<FillContext, "coverLetter" | "coverLetterPlace">) {
   const answers: FilledAnswer[] = [];
   const unanswered: FormQuestion[] = [];
   const stuck: string[] = [];
   const slots = { coverLetter: false };
+  /** The documents put on the form, each with a way to see whether the form still shows it. */
+  const placed: { label: Document; shown: () => Promise<boolean> }[] = [];
+  const has = (label: Document) => placed.some((p) => p.label === label);
   let formScreenshot: Buffer | null = null;
   const shot = async () => {
     const form = page.locator(formSelector).first();
@@ -70,8 +84,39 @@ export function fillReport(page: Page, formSelector: string, ctx: Pick<FillConte
     unanswered,
     /** Required fields whose answer is known but the form wouldn't take it. */
     stuck,
-    /** Set `coverLetter` when the form has a place to upload one, whether or not it was filled. */
+    /** Set `coverLetter` when the form has a place for one, whether or not it was filled. */
     slots,
+    /**
+     * Puts a file in a file field and waits for the form to show its name. Only then does it count
+     * as uploaded: a field that takes a file and shows nothing has not been proven to hold it. A
+     * document already on the form isn't put in twice.
+     */
+    async upload(label: Document, input: Locator, shownIn: Locator, file: { name: string; buffer: Buffer }): Promise<boolean> {
+      if (has(label)) return true;
+      await input.setInputFiles({ name: file.name, mimeType: "application/pdf", buffer: file.buffer });
+      const name = shownIn.getByText(file.name).first();
+      if (!(await name.waitFor({ state: "visible", timeout: UPLOAD_MS }).then(() => true, () => false))) {
+        stuck.push(label);
+        return false;
+      }
+      answers.push({ label, value: file.name });
+      placed.push({ label, shown: () => name.isVisible() });
+      return true;
+    },
+    /** Puts the cover letter's text in a text box, for a form that asks for it that way. */
+    async paste(label: Document, box: Locator, text: string): Promise<boolean> {
+      if (has(label)) return true;
+      await box.fill(text);
+      const start = text.trim().slice(0, 40);
+      const shown = async () => (await box.inputValue()).includes(start);
+      if (!(await shown().catch(() => false))) {
+        stuck.push(label);
+        return false;
+      }
+      answers.push({ label, value: "Pasted into the form's text box" });
+      placed.push({ label, shown });
+      return true;
+    },
     /** Keeps a picture of the filled form, taken before Submit. */
     async captureForm(): Promise<void> {
       formScreenshot = await shot().catch(() => null);
@@ -79,7 +124,7 @@ export function fillReport(page: Page, formSelector: string, ctx: Pick<FillConte
     async done(status: FillResult["status"], reason: string, captcha = false): Promise<FillResult> {
       return {
         status, reason, answers, unanswered, screenshot: await shot().catch(() => null), formScreenshot,
-        coverLetterSlot: slots.coverLetter, ...(captcha && { captcha }),
+        coverLetterSlot: slots.coverLetter || ctx.coverLetterPlace, ...(captcha && { captcha }),
       };
     },
     /**
@@ -104,6 +149,7 @@ export function fillReport(page: Page, formSelector: string, ctx: Pick<FillConte
      * The result that stops a fill before Submit, or null when every required field is in. Questions
      * left for the user hold the job for their answers; a field the form wouldn't take is a failed
      * attempt, never a question for the user, since the answer is already known. Last, the documents:
+     * the form must still show each one it was given (a site can drop an upload after taking it), and
      * a form without its resume, or without the cover letter it has a place for, is not sent.
      */
     async incomplete(): Promise<FillResult | null> {
@@ -114,10 +160,16 @@ export function fillReport(page: Page, formSelector: string, ctx: Pick<FillConte
         const names = stuck.slice(0, 3).map((label) => `"${label.slice(0, 60)}"`).join(", ");
         return this.done("failed", `The form didn't take the answer for ${names}${stuck.length > 3 ? ` and ${stuck.length - 3} more` : ""}. LeoPad will try again.`);
       }
-      const uploaded = (label: string) => answers.some((a) => a.label === label);
+      for (const item of placed) {
+        if (await item.shown().catch(() => false)) continue;
+        const at = answers.findIndex((a) => a.label === item.label);
+        if (at >= 0) answers.splice(at, 1);
+        return this.done("failed", `The form no longer shows the ${item.label.toLowerCase()} it was given. LeoPad will try again.`);
+      }
+      const uploaded = (label: Document) => answers.some((a) => a.label === label);
       const problems = formProblems({
         resumeUploaded: uploaded("Resume"),
-        coverLetterSlot: slots.coverLetter,
+        coverLetterSlot: slots.coverLetter || ctx.coverLetterPlace,
         coverLetterExpected: ctx.coverLetter !== null,
         coverLetterUploaded: uploaded("Cover letter"),
       });

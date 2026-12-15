@@ -1,5 +1,6 @@
 import type { Page } from "playwright-core";
 import { degreeOption, disciplineOption, schoolOption, schoolQueries, type FormQuestion } from "@/lib/answers/rules";
+import { isCoverLetterPlace } from "@/lib/apply/checklist";
 import { decodeEntities } from "@/lib/core/text";
 import { pause, waitForOutcome, watchSolver } from "./captcha";
 import { fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
@@ -47,6 +48,8 @@ async function greenhouseQuestions(jobKey: string): Promise<{ questions: FormQue
   for (const q of all) {
     if (!q.required || q.fields.every((f) => SKIP_FIELDS.has(f.name) || f.type === "input_hidden")) continue;
     const label = decodeEntities(q.label).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    // A text box for the cover letter gets the letter, so it isn't a question for the answer engine.
+    if (q.fields.some((f) => f.type === "textarea") && isCoverLetterPlace({ kind: "longText", label })) continue;
     questions.push({ label, options: q.fields.flatMap((f) => (f.values ?? []).map((v) => decodeEntities(v.label))) });
   }
   return { questions };
@@ -68,7 +71,9 @@ async function readFields(page: Page): Promise<DomField[]> {
     }[] = [];
     for (const el of Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input[id], textarea[id]"))) {
       if (el.id.startsWith("iti-") || el.id.startsWith("g-recaptcha") || el.type === "hidden" || el.type === "checkbox") continue;
-      const label = clean(document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || el.getAttribute("aria-label"));
+      // A file field's own label only says "Attach"; what it is for is in the heading of its group.
+      const heading = el.type === "file" ? document.getElementById(`upload-label-${el.id}`)?.textContent : null;
+      const label = clean(heading || document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || el.getAttribute("aria-label"));
       const required = el.getAttribute("aria-required") === "true" || el.required;
       const kind = el.type === "file" ? "file" : el.getAttribute("role") === "combobox" ? "combobox" : el.tagName === "TEXTAREA" ? "textarea" : "text";
       out.push({ id: el.id, kind, label, required, options: [] });
@@ -228,19 +233,29 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
       await pause(page, 150, 450);
       const label = field.label;
       if (field.kind === "file") {
-        if (field.id === "cover_letter") report.slots.coverLetter = true;
+        const forLetter = field.id === "cover_letter" || isCoverLetterPlace({ kind: "file", label });
+        if (forLetter) report.slots.coverLetter = true;
+        // The form swaps the file field for the file's name once it has the file.
+        const input = page.locator(`[id="${field.id}"]`);
+        const group = page.locator(`[role="group"][aria-labelledby="upload-label-${field.id}"]`);
+        const shownIn = (await group.count()) ? group : page.locator("form").first();
         if (field.id === "resume") {
-          await page.locator('[id="resume"]').setInputFiles({ name: ctx.resume.name, mimeType: "application/pdf", buffer: ctx.resume.buffer });
-          answers.push({ label: "Resume", value: ctx.resume.name });
-        } else if (field.id === "cover_letter" && ctx.coverLetter) {
-          await page.locator('[id="cover_letter"]').setInputFiles({ name: ctx.coverLetter.name, mimeType: "application/pdf", buffer: ctx.coverLetter.buffer });
-          answers.push({ label: "Cover letter", value: ctx.coverLetter.name });
-        } else if (field.id === "cover_letter" && field.required) {
+          await report.upload("Resume", input, shownIn, ctx.resume);
+        } else if (forLetter && ctx.coverLetter) {
+          await report.upload("Cover letter", input, shownIn, ctx.coverLetter);
+        } else if (forLetter && field.required) {
           return done("failed", "This form requires a cover letter. Turn on resume tailoring so LeoPad writes one.");
         } else if (field.required) {
           return done("failed", unsupported(label || field.id).error);
         }
         continue;
+      }
+      if (field.kind === "textarea" && isCoverLetterPlace({ kind: "longText", label })) {
+        report.slots.coverLetter = true;
+        if (ctx.coverLetter) {
+          await report.paste("Cover letter", page.locator(`[id="${field.id}"]`), ctx.coverLetter.text);
+          continue;
+        }
       }
       if (field.id === "country") {
         const country = ctx.profile.contact.country || "United States";

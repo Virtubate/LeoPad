@@ -7,7 +7,8 @@ import type { JobRow } from "./attempts";
 
 export interface Documents {
   resume: { name: string; buffer: Buffer };
-  coverLetter: { name: string; buffer: Buffer } | null;
+  /** The letter as a PDF, and as text for a form that takes it in a text box. */
+  coverLetter: { name: string; buffer: Buffer; text: string } | null;
   tailoredId: string | null;
   /** The job the resume was tailored for, read from the stored document; null for the uploaded resume. */
   tailoredFor: string | null;
@@ -68,7 +69,7 @@ export async function documentsFor(userId: string, job: JobRow, tailor: boolean,
   return {
     resume: { name: `${name}_Resume.pdf`, buffer: Buffer.from(await renderResumePdf(fullName, tailored.doc)) },
     coverLetter: tailored.doc.coverLetter.trim()
-      ? { name: `${name}_Cover_Letter.pdf`, buffer: Buffer.from(await renderCoverLetterPdf(fullName, tailored.doc)) }
+      ? { name: `${name}_Cover_Letter.pdf`, buffer: Buffer.from(await renderCoverLetterPdf(fullName, tailored.doc)), text: tailored.doc.coverLetter.trim() }
       : null,
     tailoredId: tailored.id,
     tailoredFor: tailored.jobKey,

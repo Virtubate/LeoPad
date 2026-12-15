@@ -3,6 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 import { resolveAnswer } from "@/lib/answers/rules";
 import { fillAdapter } from "@/lib/apply/forms";
+import { coverLetterPlaceOnSite } from "@/lib/apply/forms/places";
 import { EMPTY_APPLICATION_PROFILE, type ApplicationProfile } from "@/lib/profile/application-profile";
 
 vi.mock("server-only", () => ({}));
@@ -53,12 +54,13 @@ describe.skipIf(!jobs.length)("application forms, filled without submitting", ()
           },
           currentStart: { month: "July", year: "2025" },
           resume: { name: "Ada_Byron_Resume.pdf", buffer: file },
-          coverLetter: { name: "Ada_Byron_Cover_Letter.pdf", buffer: file },
+          coverLetter: { name: "Ada_Byron_Cover_Letter.pdf", buffer: file, text: "Dear hiring team,\n\nThis is a test cover letter for a dry run.\n\nAda Byron" },
+          coverLetterPlace: (await coverLetterPlaceOnSite(jobKey)) === true,
           submit: false,
           getCode: async () => null,
         });
         console.log([
-          `${jobKey}: ${result.status}. ${result.reason}`,
+          `${jobKey}: ${result.status}. ${result.reason} Place for a cover letter: ${result.coverLetterSlot ? "yes" : "no"}.`,
           ...result.answers.map((a) => `  ${a.label.slice(0, 80)} => ${a.value.slice(0, 70)}`),
           ...leftToAi.map((label) => `  (the rules had no answer, AI would be asked) ${label}`),
         ].join("\n"));

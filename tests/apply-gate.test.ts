@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Documents } from "@/lib/apply/documents";
 import { fillReport, type FillContext } from "@/lib/apply/forms/types";
@@ -16,6 +16,8 @@ const fake = vi.hoisted(() => ({
   docs: (() => null) as (jobKey: string) => unknown,
   /** How the form behaves: whether it loads, has a place for a cover letter, and takes the upload. */
   form: { loads: true, coverLetterSlot: true, takesCoverLetter: true },
+  /** What the job board's own description of the form says about a place for a cover letter. */
+  sitePlace: null as boolean | null,
   browserOpened: 0,
   formFilled: 0,
 }));
@@ -32,6 +34,7 @@ vi.mock("@/lib/apply/browser", () => ({
     return { sessionId: "test", close: async () => undefined, browser: { contexts: () => [{ pages: () => [page] }] } };
   },
 }));
+vi.mock("@/lib/apply/forms/places", () => ({ coverLetterPlaceOnSite: async () => fake.sitePlace }));
 vi.mock("@/lib/apply/forms", () => ({
   formAdapter: () => ({
     questions: async () => ({ questions: [] }),
@@ -56,7 +59,7 @@ const letter = pdf("a cover letter");
 
 describe("applying with an incomplete package", () => {
   const userId = randomUUID();
-  const jobs = Array.from({ length: 12 }, (_, i) => `greenhouse:acme:${i + 1}`);
+  const jobs = Array.from({ length: 14 }, (_, i) => `greenhouse:acme:${i + 1}`);
   const OTHER = "greenhouse:other:99";
   const tailoredIds = new Map<string, string>();
   let next = 0;
@@ -68,7 +71,7 @@ describe("applying with an incomplete package", () => {
   /** A complete package for a job: its own tailored resume and a cover letter. */
   const complete = (jobKey: string): Documents => ({
     resume: { name: "Ada_Resume.pdf", buffer: tailored },
-    coverLetter: { name: "Ada_Cover_Letter.pdf", buffer: letter },
+    coverLetter: { name: "Ada_Cover_Letter.pdf", buffer: letter, text: "Dear Acme, I build systems. Ada" },
     tailoredId: tailoredIds.get(jobKey) ?? null,
     tailoredFor: jobKey,
   });
@@ -123,6 +126,7 @@ describe("applying with an incomplete package", () => {
     fake.formFilled = 0;
     fake.docs = complete;
     fake.form = { loads: true, coverLetterSlot: true, takesCoverLetter: true };
+    fake.sitePlace = null;
   });
 
   afterAll(() => vi.unstubAllEnvs());
@@ -271,6 +275,20 @@ describe("applying with an incomplete package", () => {
     expect(await halted()).toBeNull();
   });
 
+  it("pauses when the job board lists a place for a cover letter that the form filler never saw", async () => {
+    release("r6");
+    // The form filler reports no place and attaches nothing; the site's own description says there is one.
+    fake.form = { loads: true, coverLetterSlot: false, takesCoverLetter: false };
+    fake.sitePlace = true;
+    expect(await send(jobs[next++])).toMatchObject({ status: "submitted", audit: ["the form had a place for a cover letter and none was attached"] });
+    expect(await halted()).not.toBeNull();
+    // With no place on the site either, the same application is complete.
+    await settings.resumeSending("Cleared by the test.");
+    fake.sitePlace = false;
+    expect(await send(jobs[next++])).toMatchObject({ status: "submitted", audit: [] });
+    expect(await halted()).toBeNull();
+  });
+
   it("clears a pause that has no record behind it, since nothing else would", async () => {
     await db.sql("update apply_settings set halted_reason = 'left over', halted_at = now() where user_id = $1", [userId]);
     expect(await recover.recoverFromHalt()).toEqual({ state: "none" });
@@ -281,41 +299,119 @@ describe("applying with an incomplete package", () => {
 describe("the check on the filled form, before Submit", () => {
   // A page with nothing on it: the report only uses it for screenshots, which may fail.
   const page = { locator: () => { throw new Error("no page"); } } as unknown as Page;
-  const withLetter: Pick<FillContext, "coverLetter"> = { coverLetter: { name: "Ada_Cover_Letter.pdf", buffer: letter } };
-  const resume = { label: "Resume", value: "Ada_Resume.pdf" };
+  const file = { name: "Ada_Cover_Letter.pdf", buffer: letter, text: "Dear Acme, I build systems. Ada" };
+  const withLetter: Pick<FillContext, "coverLetter" | "coverLetterPlace"> = { coverLetter: file, coverLetterPlace: false };
+  const resume = { name: "Ada_Resume.pdf", buffer: tailored };
 
-  it("passes a form holding the resume and the cover letter", async () => {
+  /** A file field: `appears` is whether the form shows the file's name after taking it, `stays` whether it still does later. */
+  function fileField(appears: boolean, stays = true) {
+    let given = 0;
+    const name = {
+      waitFor: async () => { if (!appears) throw new Error("Timeout"); },
+      isVisible: async () => appears && stays,
+    };
+    return {
+      input: { setInputFiles: async () => { given++; } } as unknown as Locator,
+      shownIn: { getByText: () => ({ first: () => name }) } as unknown as Locator,
+      given: () => given,
+    };
+  }
+  /** A text box that keeps what is typed in it, or silently doesn't. */
+  function textBox(keeps: boolean) {
+    let value = "";
+    return { fill: async (text: string) => { if (keeps) value = text; }, inputValue: async () => value } as unknown as Locator;
+  }
+
+  it("passes a form that shows the resume and the cover letter", async () => {
     const report = fillReport(page, "form", withLetter);
     report.slots.coverLetter = true;
-    report.answers.push(resume, { label: "Cover letter", value: "Ada_Cover_Letter.pdf" });
+    const [r, c] = [fileField(true), fileField(true)];
+    expect(await report.upload("Resume", r.input, r.shownIn, resume)).toBe(true);
+    expect(await report.upload("Cover letter", c.input, c.shownIn, file)).toBe(true);
     expect(await report.incomplete()).toBeNull();
+    expect(report.answers.map((a) => a.label)).toEqual(["Resume", "Cover letter"]);
   });
 
   it("passes a form that has no place for a cover letter", async () => {
     const report = fillReport(page, "form", withLetter);
-    report.answers.push(resume);
+    const r = fileField(true);
+    await report.upload("Resume", r.input, r.shownIn, resume);
     expect(await report.incomplete()).toBeNull();
     expect((await report.done("submitted", "Confirmed.")).coverLetterSlot).toBe(false);
   });
 
-  it("stops a form whose resume didn't upload", async () => {
+  it("stops a form with no resume on it", async () => {
     const report = fillReport(page, "form", withLetter);
-    expect(await report.incomplete()).toMatchObject({ status: "failed", reason: "Not sent: The resume wasn't uploaded to the form." });
+    expect(await report.incomplete()).toMatchObject({ status: "failed", reason: "Not sent: The resume isn't on the form." });
+  });
+
+  it("doesn't count a file the form never showed", async () => {
+    const report = fillReport(page, "form", withLetter);
+    const r = fileField(false);
+    expect(await report.upload("Resume", r.input, r.shownIn, resume)).toBe(false);
+    expect(r.given()).toBe(1);
+    expect(report.answers).toEqual([]);
+    expect(await report.incomplete()).toMatchObject({ status: "failed", reason: 'The form didn\'t take the answer for "Resume". LeoPad will try again.' });
+  });
+
+  it("stops a form that took the cover letter and then dropped it", async () => {
+    const report = fillReport(page, "form", withLetter);
+    report.slots.coverLetter = true;
+    const [r, c] = [fileField(true), fileField(true, false)];
+    await report.upload("Resume", r.input, r.shownIn, resume);
+    await report.upload("Cover letter", c.input, c.shownIn, file);
+    const result = await report.incomplete();
+    expect(result).toMatchObject({ status: "failed", reason: "The form no longer shows the cover letter it was given. LeoPad will try again." });
+    expect(result?.answers.map((a) => a.label)).toEqual(["Resume"]);
   });
 
   it("stops a form whose cover letter place was left empty", async () => {
     const report = fillReport(page, "form", withLetter);
     report.slots.coverLetter = true;
-    report.answers.push(resume);
+    const r = fileField(true);
+    await report.upload("Resume", r.input, r.shownIn, resume);
     expect(await report.incomplete()).toMatchObject({
-      status: "failed", reason: "Not sent: The form has a place for a cover letter and it wasn't uploaded.", coverLetterSlot: true,
+      status: "failed", reason: "Not sent: The form has a place for a cover letter and the letter isn't in it.", coverLetterSlot: true,
     });
   });
 
-  it("doesn't ask for a cover letter the user turned off", async () => {
-    const report = fillReport(page, "form", { coverLetter: null });
+  it("stops a form when the job board lists a place for a cover letter that the form filler didn't find", async () => {
+    const report = fillReport(page, "form", { coverLetter: file, coverLetterPlace: true });
+    const r = fileField(true);
+    await report.upload("Resume", r.input, r.shownIn, resume);
+    expect(await report.incomplete()).toMatchObject({
+      status: "failed", reason: "Not sent: The form has a place for a cover letter and the letter isn't in it.", coverLetterSlot: true,
+    });
+  });
+
+  it("puts the letter in a text box when the form asks for it that way, and checks it stayed", async () => {
+    const report = fillReport(page, "form", { coverLetter: file, coverLetterPlace: true });
     report.slots.coverLetter = true;
-    report.answers.push(resume);
+    const r = fileField(true);
+    await report.upload("Resume", r.input, r.shownIn, resume);
+    expect(await report.paste("Cover letter", textBox(true), file.text)).toBe(true);
+    expect(await report.incomplete()).toBeNull();
+    expect(report.answers.at(-1)).toEqual({ label: "Cover letter", value: "Pasted into the form's text box" });
+
+    const lost = fillReport(page, "form", withLetter);
+    expect(await lost.paste("Cover letter", textBox(false), file.text)).toBe(false);
+    expect(lost.answers).toEqual([]);
+  });
+
+  it("puts each document on the form once", async () => {
+    const report = fillReport(page, "form", withLetter);
+    const [first, second] = [fileField(true), fileField(true)];
+    await report.upload("Cover letter", first.input, first.shownIn, file);
+    await report.upload("Cover letter", second.input, second.shownIn, file);
+    expect(second.given()).toBe(0);
+    expect(report.answers).toHaveLength(1);
+  });
+
+  it("doesn't ask for a cover letter the user turned off", async () => {
+    const report = fillReport(page, "form", { coverLetter: null, coverLetterPlace: false });
+    report.slots.coverLetter = true;
+    const r = fileField(true);
+    await report.upload("Resume", r.input, r.shownIn, resume);
     expect(await report.incomplete()).toBeNull();
   });
 });

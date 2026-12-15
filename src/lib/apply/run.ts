@@ -20,6 +20,7 @@ import { packageProblems } from "./checklist";
 import { documentsFor } from "./documents";
 import { getApplySettings } from "./settings";
 import { formAdapter } from "@/lib/apply/forms";
+import { coverLetterPlaceOnSite } from "@/lib/apply/forms/places";
 import { PAUSED_SOURCES } from "./form-sources";
 import { conflictReason } from "./rules";
 import type { FillResult } from "@/lib/apply/forms/types";
@@ -143,6 +144,9 @@ export async function applyToJob(
       const reason = `Not sent: the application wasn't complete. ${problems.join(" ")}`;
       return { id: await saveAttempt(userId, jobKey, mode, { status: "failed", reason }), status: "failed", reason };
     }
+    // What the job board itself says about a place for a cover letter, apart from what the form
+    // filler will find on the page. Asked only when a letter is to be sent.
+    const letterPlace = wantsCoverLetter ? (await coverLetterPlaceOnSite(jobKey)) === true : false;
     const [{ resume_text: resumeText } = { resume_text: "" }] = await sql<{ resume_text: string }>(
       "select coalesce(resume_text, '') as resume_text from profiles where user_id = $1",
       [userId],
@@ -178,6 +182,7 @@ export async function applyToJob(
           currentStart: parseMonthYear(profile.background.currentStart) ?? currentRoleStart(resumeText),
           resume: docs.resume,
           coverLetter: wantsCoverLetter ? docs.coverLetter : null,
+          coverLetterPlace: letterPlace,
           submit: mode === "submit",
           getCode: (since) => waitForCode(userId, since),
         });
@@ -213,7 +218,7 @@ export async function applyToJob(
     });
     // The record check: a submission that went out incomplete pauses all sending. A completed dry
     // run gets the same check without consequences, which is how sending is cleared to resume.
-    const expected = { wantsTailoring, wantsCoverLetter, coverLetterSlot: result.coverLetterSlot ?? false };
+    const expected = { wantsTailoring, wantsCoverLetter, coverLetterSlot: (result.coverLetterSlot ?? false) || letterPlace };
     const audit =
       mode === "submit" && result.status === "submitted" ? await auditSubmission(userId, jobKey, id, expected)
       : result.status === "dry_run" ? (await recordProblems(userId, id, expected)).problems

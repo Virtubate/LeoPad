@@ -33,20 +33,42 @@ export function packageProblems(p: PackageFacts): string[] {
   return problems;
 }
 
+/** A form field, as far as the cover letter is concerned. */
+export interface FieldShape {
+  kind: "file" | "longText" | "other";
+  label: string;
+}
+
+const LETTER = /cover[\s_-]*letter|letter of (interest|intent|motivation)|motivation(al)? letter/i;
+
+/**
+ * Whether a field is a place for a cover letter: an upload named for one, or a long text box whose
+ * label is the letter itself ("Cover letter", "Paste your cover letter"). A question that only
+ * mentions one ("Instead of a cover letter, tell us why you want this role?") is a question and is
+ * answered like any other. The form filler and the watchdog's own reading of the site both use this.
+ */
+export function isCoverLetterPlace(field: FieldShape): boolean {
+  if (!LETTER.test(field.label)) return false;
+  if (field.kind === "file") return true;
+  return field.kind === "longText" && field.label.length <= 60 && !field.label.includes("?");
+}
+
 /** What a filled form holds just before Submit. */
 export interface FormFacts {
+  /** The form shows the resume file it was given. */
   resumeUploaded: boolean;
-  /** The form has a place to upload a cover letter. */
+  /** The form has a place for a cover letter: the form filler saw one, or the site's own description lists one. */
   coverLetterSlot: boolean;
   /** A cover letter was handed to the form filler. */
   coverLetterExpected: boolean;
+  /** The form shows the cover letter it was given, as a file or as text. */
   coverLetterUploaded: boolean;
 }
 
 export function formProblems(f: FormFacts): string[] {
   const problems: string[] = [];
-  if (!f.resumeUploaded) problems.push("The resume wasn't uploaded to the form.");
-  if (f.coverLetterSlot && f.coverLetterExpected && !f.coverLetterUploaded) problems.push("The form has a place for a cover letter and it wasn't uploaded.");
+  if (!f.resumeUploaded) problems.push("The resume isn't on the form.");
+  if (f.coverLetterSlot && f.coverLetterExpected && !f.coverLetterUploaded) problems.push("The form has a place for a cover letter and the letter isn't in it.");
   return problems;
 }
 

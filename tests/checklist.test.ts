@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { formProblems, packageProblems, submissionProblems, type FormFacts, type PackageFacts, type SentFacts } from "@/lib/apply/checklist";
+import { formProblems, isCoverLetterPlace, packageProblems, submissionProblems, type FormFacts, type PackageFacts, type SentFacts } from "@/lib/apply/checklist";
 
 vi.mock("server-only", () => ({}));
 
@@ -52,11 +52,36 @@ describe("formProblems (on the filled form, before Submit)", () => {
   });
 
   it("refuses a form without the resume", () => {
-    expect(formProblems({ ...complete, resumeUploaded: false })).toEqual(["The resume wasn't uploaded to the form."]);
+    expect(formProblems({ ...complete, resumeUploaded: false })).toEqual(["The resume isn't on the form."]);
   });
 
   it("refuses a form whose cover letter slot was left empty", () => {
-    expect(formProblems({ ...complete, coverLetterUploaded: false })).toEqual(["The form has a place for a cover letter and it wasn't uploaded."]);
+    expect(formProblems({ ...complete, coverLetterUploaded: false })).toEqual(["The form has a place for a cover letter and the letter isn't in it."]);
+  });
+});
+
+describe("isCoverLetterPlace (what counts as a place for a cover letter)", () => {
+  it("accepts an upload named for a cover letter, however it is worded", () => {
+    for (const label of ["Cover Letter", "Cover letter (optional)", "Upload your cover-letter", "Letter of interest", "Motivation letter", "cover_letter"]) {
+      expect(isCoverLetterPlace({ kind: "file", label }), label).toBe(true);
+    }
+  });
+
+  it("accepts a text box that is the letter itself", () => {
+    expect(isCoverLetterPlace({ kind: "longText", label: "Cover letter" })).toBe(true);
+    expect(isCoverLetterPlace({ kind: "longText", label: "Paste your cover letter here" })).toBe(true);
+  });
+
+  it("leaves a question that only mentions a cover letter to the answer engine", () => {
+    expect(isCoverLetterPlace({ kind: "longText", label: "Instead of a cover letter, why do you want to work here?" })).toBe(false);
+    expect(isCoverLetterPlace({ kind: "longText", label: "We don't read cover letters. In two or three sentences, tell us what you'd build first" })).toBe(false);
+  });
+
+  it("ignores other uploads and fields that only happen to contain the words", () => {
+    expect(isCoverLetterPlace({ kind: "file", label: "Resume/CV" })).toBe(false);
+    expect(isCoverLetterPlace({ kind: "file", label: "Please upload a copy of your university transcripts" })).toBe(false);
+    expect(isCoverLetterPlace({ kind: "other", label: "Did you attach a cover letter" })).toBe(false);
+    expect(isCoverLetterPlace({ kind: "other", label: "Shifts are assigned across a 24/7 coverage schedule" })).toBe(false);
   });
 });
 
