@@ -82,8 +82,8 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
             <Switch on={status.enabled} disabled={busy !== null} onChange={(enabled) => saveSettings({ enabled })} />
           </div>
           <p className="mt-1.5 flex items-center gap-1.5 text-sm text-slate-600">
-            <span className={`h-2 w-2 rounded-full ${halted ? "bg-red-500" : paused || stopped ? "bg-amber-400" : status.enabled ? "bg-emerald-500" : "bg-slate-300"}`} />
-            {halted ? `Stopped for a check · ${status.sentToday} of ${status.dailyLimit} today` : paused ? `Paused until ${when(status.pausedUntil!)}` : status.enabled ? `${doneToday ? "Done for today" : stopped ? "Stopped" : "Applying"} · ${status.sentToday} of ${status.dailyLimit} today` : "Off. I only apply when you ask."}
+            <span className={`h-2 w-2 rounded-full ${halted || paused || stopped ? "bg-amber-400" : status.enabled ? "bg-emerald-500" : "bg-slate-300"}`} />
+            {halted ? `Checking itself · ${status.sentToday} of ${status.dailyLimit} today` : paused ? `Paused until ${when(status.pausedUntil!)}` : status.enabled ? `${doneToday ? "Done for today" : stopped ? "Stopped" : "Applying"} · ${status.sentToday} of ${status.dailyLimit} today` : "Off. I only apply when you ask."}
           </p>
           {stopped && <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-900">{stopped}</p>}
 

@@ -12,6 +12,8 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Stamps each build, so the code can tell one release from the next (src/lib/core/version.ts).
+  env: { LEOPAD_BUILD: new Date().toISOString() },
   allowedDevOrigins: ["127.0.0.1"],
   serverExternalPackages: ["@electric-sql/pglite", "playwright-core", "imapflow", "mailparser", "pdf-lib", "@pdf-lib/fontkit", "nodemailer"],
   // playwright-core reads browsers.json at load time, and the resume fonts are read from disk;

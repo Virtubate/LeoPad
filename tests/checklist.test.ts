@@ -133,43 +133,54 @@ describe("the watchdog on stored records", () => {
   }, 60_000);
 
   it("leaves sending on after a complete application", async () => {
-    expect(await audit.auditSubmission(userId, await submitted({}), expected)).toEqual([]);
+    expect(await audit.auditSubmission(userId, JOB, await submitted({}), expected)).toEqual([]);
     expect(await halted()).toBeNull();
   });
 
-  it("stops sending for everyone when the uploaded resume went out, and says why", async () => {
+  it("pauses sending for everyone when the uploaded resume went out, and says why", async () => {
     const id = await submitted({ tailoredId: null, coverLetterAttached: false, resumePdf: uploaded });
-    expect(await audit.auditSubmission(userId, id, expected)).toHaveLength(3);
+    expect(await audit.auditSubmission(userId, JOB, id, expected)).toHaveLength(3);
     expect(await halted()).toBe(
-      "LeoPad stopped sending. The application to Acme (Systems Analyst) went out, but it went out without a tailored resume; " +
+      "LeoPad paused sending. The application to Acme (Systems Analyst) went out, but it went out without a tailored resume; " +
         "the uploaded resume was sent, not the tailored one; the form had a place for a cover letter and none was attached.",
     );
     expect(await halted(otherUser)).toBe(settings.HALTED_ELSEWHERE);
+    const [halt] = await db.sql<{ attempt_id: string; job_key: string; version: string }>("select attempt_id, job_key, version from sending_halts where cleared_at is null");
+    expect(halt).toEqual({ attempt_id: id, job_key: JOB, version: "local" });
   });
 
-  it("stays stopped until the user resumes", async () => {
-    expect(await audit.auditSubmission(userId, await submitted({}), expected)).toEqual([]);
+  it("stays paused after a later complete application, until it is cleared for everyone", async () => {
+    expect(await audit.auditSubmission(userId, JOB, await submitted({}), expected)).toEqual([]);
     expect(await halted()).not.toBeNull();
-    await settings.clearHalt(userId);
+    await settings.resumeSending("Cleared by the test.");
     expect(await halted()).toBeNull();
-    expect(await halted(otherUser)).toBe(settings.HALTED_ELSEWHERE);
-    await settings.clearHalt(otherUser);
+    expect(await halted(otherUser)).toBeNull();
+    expect(await db.sql("select 1 from sending_halts where cleared_at is null")).toEqual([]);
   });
 
-  it("stops sending for a resume tailored for another job, and for a record it can't find", async () => {
-    expect(await audit.auditSubmission(userId, await submitted({ tailoredId: otherJobTailoredId }), expected)).toEqual(["its resume was tailored for a different job"]);
+  it("pauses sending for a resume tailored for another job, and for a record it can't find", async () => {
+    expect(await audit.auditSubmission(userId, JOB, await submitted({ tailoredId: otherJobTailoredId }), expected)).toEqual(["its resume was tailored for a different job"]);
     expect(await halted()).toContain("tailored for a different job");
-    await settings.clearHalt(userId);
-    expect(await audit.auditSubmission(userId, randomUUID(), expected)).toEqual(["its record couldn't be found"]);
+    await settings.resumeSending("Cleared by the test.");
+    expect(await audit.auditSubmission(userId, JOB, randomUUID(), expected)).toEqual(["its record couldn't be found"]);
     expect(await halted()).toContain("couldn't be found");
-    await settings.clearHalt(userId);
+    await settings.resumeSending("Cleared by the test.");
   });
 
-  it("keeps a halted user out of the scheduler", async () => {
-    await settings.haltSending(userId, "Stopped for the test.");
+  it("checks a dry run's record the same way, without pausing anything", async () => {
+    const id = await attempts.saveAttempt(userId, JOB, "dry_run", {
+      status: "dry_run", reason: "Filled the form without submitting.", answers: [{ label: "Resume", value: "Ada_Resume.pdf" }],
+      tailoredId, coverLetterAttached: false, resumePdf: tailoredPdf,
+    });
+    expect((await audit.recordProblems(userId, id, expected)).problems).toEqual(["the form had a place for a cover letter and none was attached"]);
+    expect((await audit.recordProblems(userId, id, { ...expected, coverLetterSlot: false })).problems).toEqual([]);
+    expect(await halted()).toBeNull();
+  });
+
+  it("keeps a paused user out of the scheduler", async () => {
+    await settings.haltSending(userId, "Paused for the test.", { attemptId: null, jobKey: JOB });
     const waiting = await db.sql<{ user_id: string }>("select user_id from apply_settings where enabled and halted_reason is null");
-    expect(waiting.map((r) => r.user_id)).not.toContain(userId);
-    await settings.clearHalt(userId);
-    await settings.clearHalt(otherUser);
+    expect(waiting).toEqual([]);
+    await settings.resumeSending("Cleared by the test.");
   });
 });

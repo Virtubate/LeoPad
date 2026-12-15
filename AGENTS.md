@@ -25,7 +25,8 @@ Applications can't be taken back, so:
 - Production is read-only for you (`.env.prod`, queries only), apart from deploys the user approves.
 - If you find a bug that could send a wrong or weaker application, pause sending first (`node scripts/with-env.mjs .env.prod node scripts/pause.mjs on`, with the user's approval), then fix it, then resume.
 - Never make the app send something lesser when a step fails (the uploaded resume when tailoring failed, a blank for an answer). Stop that application and say why.
-- What makes an application complete is written once, in `src/lib/apply/checklist.ts`, and checked before a browser opens, on the filled form, and after sending (the watchdog, which stops all sending). Don't weaken or bypass a check to get an application through; a new requirement goes into the checklist and `tests/apply-gate.test.ts`.
+- What makes an application complete is written once, in `src/lib/apply/checklist.ts`, and checked before a browser opens, on the filled form, and after sending (the watchdog, which pauses all sending). Don't weaken or bypass a check to get an application through; a new requirement goes into the checklist and `tests/apply-gate.test.ts`.
+- Never ask the user to fix or confirm something that is LeoPad's own fault. A pause after an incomplete application clears through the self-check in `src/lib/apply/recover.ts` (or a release that fixes the cause), not through a button.
 - Apply a new migration to dev with `npm run migrate:dev`. It refuses any database not marked 'dev'.
 
 ## LeoPad notes

@@ -1,5 +1,7 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/core/db";
+import { codeVersion } from "@/lib/core/version";
 
 export const VERDICTS = ["strong", "good"] as const;
 export const MAX_DAILY = 25;
@@ -17,7 +19,7 @@ export interface ApplySettingsView extends ApplySettings {
   timeZone: string;
   /** Why scheduled applications can't go out right now, or null. */
   stoppedReason: string | null;
-  /** Why the watchdog stopped all sending, or null. Stays until the user resumes. */
+  /** Why the watchdog paused all sending, or null. Cleared by the self-check in `recover.ts`, never by the user. */
   haltedReason: string | null;
 }
 
@@ -67,24 +69,33 @@ export async function setStoppedReason(userId: string, reason: string | null): P
   await sql("update apply_settings set stopped_reason = $2 where user_id = $1 and stopped_reason is distinct from $2", [userId, reason]);
 }
 
-export const HALTED_ELSEWHERE = "LeoPad stopped sending because an application went out incomplete. Nothing more is sent until that is looked at.";
+export const HALTED_ELSEWHERE = "LeoPad paused sending because an application went out incomplete.";
 
 /**
- * Stops all sending after an application went out incomplete. The cause is most likely in the
+ * Pauses all sending after an application went out incomplete. The cause is most likely in the
  * code, so it would hit everyone: the user it happened to gets the details, everyone else a
- * short notice. Each user's halt stays until they resume.
+ * short notice. Nobody is asked to do anything: `apply/recover.ts` checks the pipeline again and
+ * resumes sending when it is sound. One statement, so a pause always has its `sending_halts` row.
  */
-export async function haltSending(userId: string, reason: string): Promise<void> {
+export async function haltSending(userId: string, reason: string, origin: { attemptId: string | null; jobKey: string }): Promise<void> {
   await sql(
-    `update apply_settings set halted_reason = case when user_id = $1 then $2 else $3 end, halted_at = now()
-     where halted_reason is null`,
-    [userId, reason, HALTED_ELSEWHERE],
+    `with halt as (
+       insert into sending_halts (id, user_id, attempt_id, job_key, reason, version)
+       values ($1, $2, $3, $4, $5::text, $6) returning user_id
+     )
+     update apply_settings s set halted_reason = case when s.user_id = halt.user_id then $5::text else $7 end, halted_at = now()
+     from halt where s.halted_reason is null`,
+    [randomUUID(), userId, origin.attemptId, origin.jobKey, reason, codeVersion(), HALTED_ELSEWHERE],
   );
 }
 
-/** Lets sending continue after a halt. */
-export async function clearHalt(userId: string): Promise<void> {
-  await sql("update apply_settings set halted_reason = null, halted_at = null where user_id = $1", [userId]);
+/** Lets sending continue for everyone and closes the open pauses, noting the release that cleared them. */
+export async function resumeSending(note: string): Promise<void> {
+  await sql(
+    "update sending_halts set cleared_at = now(), cleared_version = $1, checked_at = now(), check_conclusive = true, check_note = $2 where cleared_at is null",
+    [codeVersion(), note],
+  );
+  await sql("update apply_settings set halted_reason = null, halted_at = null where halted_reason is not null");
 }
 
 /** Pauses scheduled applications until `until`, or resumes them when null. */

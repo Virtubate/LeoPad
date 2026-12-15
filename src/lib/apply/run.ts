@@ -15,7 +15,7 @@ import { roleKey } from "@/lib/matching/match";
 import { getProfile } from "@/lib/profile/store";
 import { LIMITS, reserve } from "@/lib/core/quota";
 import { markApplied, saveAttempt, type AttemptResult, type JobRow, type Mode } from "./attempts";
-import { auditSubmission } from "./audit";
+import { auditSubmission, recordProblems } from "./audit";
 import { packageProblems } from "./checklist";
 import { documentsFor } from "./documents";
 import { getApplySettings } from "./settings";
@@ -211,10 +211,14 @@ export async function applyToJob(
       resumePdf: sent("Resume") ? docs.resume.buffer : null,
       coverLetterPdf: sent("Cover letter") ? docs.coverLetter?.buffer ?? null : null,
     });
-    if (mode === "submit" && result.status === "submitted") {
-      await auditSubmission(userId, id, { wantsTailoring, wantsCoverLetter, coverLetterSlot: result.coverLetterSlot ?? false });
-    }
-    return { id, status: result.status, reason: result.reason, usedBrowser: true };
+    // The record check: a submission that went out incomplete pauses all sending. A completed dry
+    // run gets the same check without consequences, which is how sending is cleared to resume.
+    const expected = { wantsTailoring, wantsCoverLetter, coverLetterSlot: result.coverLetterSlot ?? false };
+    const audit =
+      mode === "submit" && result.status === "submitted" ? await auditSubmission(userId, jobKey, id, expected)
+      : result.status === "dry_run" ? (await recordProblems(userId, id, expected)).problems
+      : undefined;
+    return { id, status: result.status, reason: result.reason, usedBrowser: true, ...(audit && { audit }) };
   } finally {
     await releaseLock(`apply:${userId}`);
   }

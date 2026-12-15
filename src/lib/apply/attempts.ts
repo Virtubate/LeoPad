@@ -16,6 +16,8 @@ export interface AttemptResult {
   blocked?: boolean;
   /** Blocked only because another application for this user is running; it clears by itself. */
   busy?: boolean;
+  /** What the record check found for a submission or a completed dry run; empty when it is complete. */
+  audit?: string[];
 }
 
 export interface JobRow {

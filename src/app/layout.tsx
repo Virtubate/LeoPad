@@ -33,7 +33,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <body className="flex min-h-full font-sans">
           <main className="min-w-0 flex-1 px-5 py-6 md:px-8 print:p-0">
             <TopBar initials={initialsOf(saved?.profile.fullName ?? "", user.email)} activityBadge={status.questionsWaiting} />
-            {status.haltedReason && <HaltNotice reason={status.haltedReason} />}
+            {status.haltedReason && <HaltNotice reason={status.haltedReason} halt={status.halt} timeZone={status.timeZone} />}
             {children}
           </main>
           <AgentPanel status={status} />

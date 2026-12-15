@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "@/lib/core/db";
 import { upNext } from "@/lib/apply/queue";
+import { haltView, type HaltView } from "@/lib/apply/recover";
 import { getApplySettings } from "@/lib/apply/settings";
 import { dayStart } from "@/lib/apply/top";
 import { groupByJob, type OpenQuestion, type WaitingJob } from "@/lib/answers/question-groups";
@@ -15,8 +16,10 @@ export interface AgentStatus {
   sentToday: number;
   /** Why scheduled applications can't go out right now, or null. */
   stoppedReason: string | null;
-  /** Why the watchdog stopped all sending, or null. */
+  /** Why the watchdog paused all sending, or null. */
   haltedReason: string | null;
+  /** The self-check that will resume sending: what it found last. Set while `haltedReason` is. */
+  halt: HaltView | null;
   recent: { company: string; title: string }[];
   upNext: { jobKey: string; title: string; company: string; verdict: string }[];
   questionsWaiting: number;
@@ -27,6 +30,7 @@ export interface AgentStatus {
 /** What the agent panel shows and controls: auto-apply state, today's count, recent and upcoming applications, open questions. */
 export async function agentStatus(userId: string): Promise<AgentStatus> {
   const settings = await getApplySettings(userId);
+  const halt = settings.haltedReason ? await haltView() : null;
   const [[sent], recent, next, [questions], open] = await Promise.all([
     // The same day the scheduler counts against the daily limit: today in the user's time zone.
     sql<{ n: number }>(
@@ -57,6 +61,7 @@ export async function agentStatus(userId: string): Promise<AgentStatus> {
     sentToday: sent?.n ?? 0,
     stoppedReason: settings.stoppedReason,
     haltedReason: settings.haltedReason,
+    halt,
     recent,
     upNext: next,
     questionsWaiting: questions?.n ?? 0,

@@ -11,7 +11,7 @@ import { sql } from "@/lib/core/db";
  */
 export async function startApplying(userId: string, count: number): Promise<{ started: string[] } | { error: string; status: number }> {
   const status = await agentStatus(userId);
-  if (status.haltedReason) return { error: "Sending is stopped. Resume it first.", status: 409 };
+  if (status.haltedReason) return { error: "Sending is paused while LeoPad checks itself. It resumes on its own.", status: 409 };
   const room = Math.max(0, status.dailyLimit - status.sentToday);
   if (room === 0) return { error: `You've reached today's limit of ${status.dailyLimit} applications.`, status: 429 };
   const jobs = status.upNext.slice(0, Math.min(Math.max(count, 1), TOP_COUNT, room));
@@ -40,7 +40,7 @@ export async function resumeAfterAnswers(userId: string, jobKey: string): Promis
   if ((open?.n ?? 0) > 0) return "Saved. Answer the rest to continue this application.";
   if (last?.status !== "needs_answers") return "Saved.";
   const status = await agentStatus(userId);
-  if (status.haltedReason) return "Saved. Sending is stopped, so LeoPad continues this application once you resume.";
+  if (status.haltedReason) return "Saved. Sending is paused while LeoPad checks itself; it continues this application when that passes.";
   if (!status.enabled || (status.pausedUntil && new Date(status.pausedUntil) > new Date())) {
     return "Saved. LeoPad picks this application back up when the agent is on.";
   }

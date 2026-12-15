@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
+import { recoverFromHalt } from "@/lib/apply/recover";
 import { runScheduledStep } from "@/lib/apply/schedule";
 import { sql } from "@/lib/core/db";
 import { error } from "@/lib/core/http";
@@ -30,7 +31,7 @@ async function runDiscover() {
   }
 }
 
-/** Syncs every inbox, emails new questions, tidies up, then sends at most one application. */
+/** Syncs every inbox, emails new questions, tidies up, then sends at most one application (or, while sending is paused, checks whether it can resume). */
 async function runApply() {
   if (!(await acquireLock("cron", 290))) return { skipped: "already running" };
   // Leaves room before maxDuration to record the attempt.
@@ -46,12 +47,20 @@ async function runApply() {
       questionsEmailed += await sendQuestionEmails(a.user_id).catch(() => 0);
     }
     const maintenance = await runMaintenance().catch(() => null);
-    const step = await runScheduledStep(deadline);
+    // While sending is paused after an incomplete application, check whether it can resume. A check
+    // that opened a browser used this run's time, so the next application goes out on the next run.
+    const recovery = await recoverFromHalt(deadline).catch((e: unknown) => {
+      console.error("self-check failed:", e instanceof Error ? e.message : e);
+      return null;
+    });
+    const checked = recovery !== null && "usedBrowser" in recovery && recovery.usedBrowser;
+    const step = checked ? { result: null, tried: 0 } : await runScheduledStep(deadline);
     return {
       ...maintenance,
       live: isLive(),
       synced,
       questionsEmailed,
+      ...(recovery && recovery.state !== "none" && { selfCheck: recovery.state }),
       applied: step.result ? { status: step.result.status, reason: step.result.reason, tried: step.tried } : null,
     };
   } finally {

@@ -37,7 +37,8 @@ company boards ──> refresh ──> jobs (shared) ──> keyword rank per us
 ## Data model
 
 - `users`, `sessions`: email and scrypt password hash; sessions are random tokens stored as SHA-256 hashes, sent as an httpOnly cookie. Expired sessions are removed by the scheduler.
-- `apply_settings`, `apply_attempts`: each user's auto-apply settings (with `stopped_reason`, why scheduled sending can't run right now, and `halted_reason`, set by the watchdog and cleared only by the user), and every attempt with its status, reason, the answers entered, screenshots and the documents sent.
+- `apply_settings`, `apply_attempts`: each user's auto-apply settings (with `stopped_reason`, why scheduled sending can't run right now, and `halted_reason`, set by the watchdog and cleared by its self-check), and every attempt with its status, reason, the answers entered, screenshots and the documents sent.
+- `sending_halts`: each time the watchdog paused sending: the application and release that caused it, the self-checks since, and when and by which release it was cleared.
 - `profiles`: one per user. `data` holds the search profile; `resume_text` holds the text of the uploaded resume (the PDF itself is not stored).
 - `boards`, `jobs`: shared by all users. A board is refreshed when it is more than 6 hours old; refreshes are driven by signed-in users' dashboards, ten boards per request.
 - `matches`, `match_runs`: each user's top 1,000 scored jobs and when they were computed.
@@ -110,9 +111,19 @@ An application is complete when the job is open, every required question has an 
 - **On the filled form, before Submit** (`formProblems`, in `fillReport.incomplete()`, which every adapter calls before it submits). The resume must be on the form, and so must the cover letter when the form has a place for one. Each adapter reports that place through `report.slots.coverLetter`. Many forms have none (Decagon, Snowflake, Lambda and Anthropic, for example); those applications are complete without it.
 - **After a submission** (`submissionProblems`, by the watchdog in `apply/audit.ts`). It reads the stored attempt back and checks what went out: a resume file was kept, it isn't the uploaded resume, its tailored version belongs to this job, the cover letter was attached if the form had a place, and no field was recorded blank. A record that can't be read counts as a problem.
 
-When the watchdog finds a problem, the application has already gone out, so it stops everything: `haltSending` sets `apply_settings.halted_reason` for every user (the details for the user it happened to, a short notice for the others), since the cause is most likely in the code. A halted user is left out by the scheduler, `applyToJob` refuses submit mode, and "Send next now" is refused. Every page shows a red notice with the reason (`components/HaltNotice.tsx`) until the user presses "Resume sending". A halt is different from `stopped_reason`, which clears by itself when an application gets through.
+When the watchdog finds a problem, the application has already gone out, so it pauses everything: `haltSending` records the pause in `sending_halts` and sets `apply_settings.halted_reason` for every user (the details for the user it happened to, a short notice for the others), since the cause is most likely in the code. A paused user is left out by the scheduler, `applyToJob` refuses submit mode, and "Send next now" is refused. A pause is different from `stopped_reason`, which is about the user's own setup.
 
-`tests/apply-gate.test.ts` sends each kind of incomplete package through the real pipeline with a fake browser and form, and confirms it is refused before a browser opens, and that a bad record stops sending. When adding a rule, add it to `checklist.ts` and to that test.
+Nobody is asked to resume sending. An incomplete application is LeoPad's fault, and a button would only hand the problem to the user. `apply/recover.ts` runs at the start of every scheduled run while a pause is open:
+
+- It fills a form again as a dry run (nothing is submitted): first the job whose application went out incomplete, which reproduces the problem best, then the next jobs in the queue. The stored record of that fill gets the watchdog's own check (`recordProblems`).
+- **Complete:** sending resumes for everyone (`resumeSending`).
+- **Still wrong:** sending stays paused and the check repeats hourly, up to four times on one release (`MAX_CHECKS`), then waits for the next release (`core/version.ts`).
+- **No verdict** (a captcha, a closed job): it proves nothing, so the check is tried again at the next run, hourly after four in a row.
+- **A release that resumed itself and then sent another incomplete application** isn't checked again: its check passed and it was still wrong. It stays paused until a new release, which checks itself straight away. So one release can send at most two incomplete applications.
+
+Every page shows what happened and what the self-check last found (`components/HaltNotice.tsx`), with nothing to press.
+
+`tests/apply-gate.test.ts` sends each kind of incomplete package through the real pipeline with a fake browser and form, and confirms it is refused before a browser opens, that a bad record pauses sending, and that the pause clears by itself under the rules above. When adding a rule, add it to `checklist.ts` and to that test.
 
 `apply/queue.ts` orders the queue: good and strong fits, pinned first, best score first, leaving out jobs skipped in the last 7 days, failed in the last 6 hours (3 days once a job has failed twice in a week; `HOLD` in `apply/top.ts`), or waiting on the user's answers. Most first failures pass (a captcha, a slow page), so one failure costs a job a few hours and not the user's day. Dry runs (`mode: "dry_run"`, fills the form without submitting) never affect the queue. A dry run ends by checking that Submit could be clicked, without clicking it, so the last step is tested too.
 

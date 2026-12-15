@@ -1,30 +1,26 @@
-"use client";
+import type { HaltView } from "@/lib/apply/recover";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { postJson } from "@/lib/core/client";
-
-/** Shown on every page while the watchdog has stopped sending: what went wrong, and the way to continue. */
-export function HaltNotice({ reason }: { reason: string }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState("");
-  async function resume() {
-    setBusy(true);
-    const result = await postJson("/api/apply/pause", { clearHalt: true });
-    setBusy(false);
-    if (!result.ok) return setFailed(result.error);
-    router.refresh();
-  }
+/**
+ * Shown on every page while the watchdog has paused sending: what went wrong and what LeoPad is
+ * doing about it. There is nothing to press: sending resumes by itself when its self-check passes.
+ */
+export function HaltNotice({ reason, halt, timeZone }: { reason: string; halt: HaltView | null; timeZone: string }) {
+  const at = (iso: string) =>
+    new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
   return (
-    <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 print:hidden">
-      <p className="font-semibold">Sending is stopped</p>
+    <div role="status" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 print:hidden">
+      <p className="font-semibold">Sending is paused while LeoPad checks itself</p>
       <p className="mt-1">{reason}</p>
-      <p className="mt-1 text-red-800">No applications go out until you resume. Open Activity to see what was sent.</p>
-      <button type="button" className="pill mt-2.5 border-red-300 bg-white text-red-900" disabled={busy} onClick={resume}>
-        {busy ? "Resuming…" : "Resume sending"}
-      </button>
-      {failed && <p className="mt-1.5">{failed}</p>}
+      <p className="mt-1 text-amber-900">
+        {halt?.waitingForFix
+          ? "Its checks keep finding the problem, so nothing more goes out until LeoPad is fixed. It checks itself again after each update and resumes when the check is clean."
+          : halt?.checkedAt && halt.checkConclusive
+            ? `Checked ${at(halt.checkedAt)}: not right yet. ${halt.checkNote ?? ""} It checks again within the hour and resumes when the check is clean.`
+            : halt?.checkedAt
+              ? `A check ${at(halt.checkedAt)} couldn't finish, so it is trying again. Sending resumes when a check is clean.`
+              : "It is filling a form again as a test, without submitting it, and resumes sending when that comes back complete."}
+      </p>
+      <p className="mt-1 text-amber-900">You don&apos;t need to do anything.</p>
     </div>
   );
 }

@@ -1,18 +1,21 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright-core";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Documents } from "@/lib/apply/documents";
-import { fillReport, type FillContext, type FillResult } from "@/lib/apply/forms/types";
+import { fillReport, type FillContext } from "@/lib/apply/forms/types";
 import { sanitizeApplicationProfile } from "@/lib/profile/application-profile";
 
 /**
  * Tries to send each kind of incomplete application through the real apply pipeline and confirms
- * it is refused. Only the outside world is faked: the browser, the form, and the step that makes
- * the documents (so a test can hand the pipeline a wrong package). The database is the in-memory one.
+ * it is refused, and that a pause after a bad submission clears by itself. Only the outside world
+ * is faked: the browser, the form, and the step that makes the documents (so a test can hand the
+ * pipeline a wrong package). The database is the in-memory one.
  */
 const fake = vi.hoisted(() => ({
-  docs: null as unknown,
-  fill: null as unknown,
+  /** The package the documents step hands over for a job. */
+  docs: (() => null) as (jobKey: string) => unknown,
+  /** How the form behaves: whether it loads, has a place for a cover letter, and takes the upload. */
+  form: { loads: true, coverLetterSlot: true, takesCoverLetter: true },
   browserOpened: 0,
   formFilled: 0,
 }));
@@ -20,7 +23,7 @@ const fake = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/core/live", () => ({ isLive: () => true, NOT_LIVE: "test copy" }));
 vi.mock("@/lib/answers/notify", () => ({ sendQuestionEmails: async () => 0 }));
-vi.mock("@/lib/apply/documents", () => ({ documentsFor: async () => fake.docs }));
+vi.mock("@/lib/apply/documents", () => ({ documentsFor: async (_userId: string, job: { key: string }) => fake.docs(job.key) }));
 vi.mock("@/lib/apply/browser", () => ({
   browserAvailable: () => true,
   openBrowser: async () => {
@@ -32,9 +35,15 @@ vi.mock("@/lib/apply/browser", () => ({
 vi.mock("@/lib/apply/forms", () => ({
   formAdapter: () => ({
     questions: async () => ({ questions: [] }),
-    fill: async () => {
+    fill: async (_page: unknown, _jobKey: string, ctx: FillContext) => {
       fake.formFilled++;
-      return fake.fill;
+      if (!fake.form.loads) return { status: "failed", reason: "A captcha blocked the form.", answers: [], unanswered: [], screenshot: null };
+      const answers = [{ label: "Resume", value: ctx.resume.name }];
+      if (ctx.coverLetter && fake.form.takesCoverLetter) answers.push({ label: "Cover letter", value: ctx.coverLetter.name });
+      return {
+        status: ctx.submit ? "submitted" : "dry_run", reason: ctx.submit ? "Confirmed." : "Filled the form without submitting.",
+        answers, unanswered: [], screenshot: null, coverLetterSlot: fake.form.coverLetterSlot,
+      };
     },
   }),
 }));
@@ -47,13 +56,14 @@ const letter = pdf("a cover letter");
 
 describe("applying with an incomplete package", () => {
   const userId = randomUUID();
-  const jobs = Array.from({ length: 9 }, (_, i) => `greenhouse:acme:${i + 1}`);
+  const jobs = Array.from({ length: 12 }, (_, i) => `greenhouse:acme:${i + 1}`);
   const OTHER = "greenhouse:other:99";
   const tailoredIds = new Map<string, string>();
   let next = 0;
   let db: typeof import("@/lib/core/db");
   let run: typeof import("@/lib/apply/run");
   let settings: typeof import("@/lib/apply/settings");
+  let recover: typeof import("@/lib/apply/recover");
 
   /** A complete package for a job: its own tailored resume and a cover letter. */
   const complete = (jobKey: string): Documents => ({
@@ -62,20 +72,21 @@ describe("applying with an incomplete package", () => {
     tailoredId: tailoredIds.get(jobKey) ?? null,
     tailoredFor: jobKey,
   });
-  /** What the form reports after a submission that carried both documents. */
-  const sent = (extra: Partial<FillResult> = {}): FillResult => ({
-    status: "submitted", reason: "Confirmed.", unanswered: [], screenshot: null, coverLetterSlot: true,
-    answers: [{ label: "Resume", value: "Ada_Resume.pdf" }, { label: "Cover letter", value: "Ada_Cover_Letter.pdf" }],
-    ...extra,
-  });
-  const attempts = (jobKey: string) =>
-    db.sql<{ status: string; reason: string }>("select status, reason from apply_attempts where user_id = $1 and job_key = $2", [userId, jobKey]);
+  /** The package says it is tailored for the job, but the file is the resume the user uploaded. */
+  const wrongFile = (jobKey: string): Documents => ({ ...complete(jobKey), resume: { name: "Ada_Resume.pdf", buffer: uploaded } });
+  const attempts = (jobKey: string, mode = "submit") =>
+    db.sql<{ status: string; reason: string }>("select status, reason from apply_attempts where user_id = $1 and job_key = $2 and mode = $3", [userId, jobKey, mode]);
+  const send = (jobKey: string) => run.applyToJob(userId, jobKey, "submit");
+  /** Lets an hour pass since the last self-check. */
+  const anHourLater = () => db.sql("update sending_halts set checked_at = checked_at - interval '61 minutes' where cleared_at is null");
+  const release = (name: string) => vi.stubEnv("VERCEL_DEPLOYMENT_ID", name);
   const halted = async () => (await settings.getApplySettings(userId)).haltedReason;
 
   beforeAll(async () => {
     db = await import("@/lib/core/db");
     run = await import("@/lib/apply/run");
     settings = await import("@/lib/apply/settings");
+    recover = await import("@/lib/apply/recover");
     const store = await import("@/lib/profile/application-store");
     await db.sql("insert into users (id, email, password_hash) values ($1, 'ada@example.test', 'x')", [userId]);
     await settings.saveApplySettings(userId, { enabled: true, dailyLimit: 10, minVerdict: "good" });
@@ -110,14 +121,17 @@ describe("applying with an incomplete package", () => {
   beforeEach(() => {
     fake.browserOpened = 0;
     fake.formFilled = 0;
-    fake.fill = sent();
+    fake.docs = complete;
+    fake.form = { loads: true, coverLetterSlot: true, takesCoverLetter: true };
   });
+
+  afterAll(() => vi.unstubAllEnvs());
 
   /** Sends one wrong package and expects: refused, the reason recorded, and no browser opened. */
   async function refused(change: (docs: Documents) => Documents, problem: string) {
     const jobKey = jobs[next++];
-    fake.docs = change(complete(jobKey));
-    const result = await run.applyToJob(userId, jobKey, "submit");
+    fake.docs = (key) => change(complete(key));
+    const result = await send(jobKey);
     expect(result.status).toBe("failed");
     expect(result.reason).toBe(`Not sent: the application wasn't complete. ${problem}`);
     expect(await attempts(jobKey)).toEqual([{ status: "failed", reason: result.reason }]);
@@ -127,10 +141,8 @@ describe("applying with an incomplete package", () => {
   }
 
   it("sends a complete application, and the watchdog passes it", async () => {
-    const jobKey = jobs[next++];
-    fake.docs = complete(jobKey);
-    const result = await run.applyToJob(userId, jobKey, "submit");
-    expect(result).toMatchObject({ status: "submitted", reason: "Confirmed." });
+    const result = await send(jobs[next++]);
+    expect(result).toMatchObject({ status: "submitted", reason: "Confirmed.", audit: [] });
     expect(fake.formFilled).toBe(1);
     expect(await halted()).toBeNull();
   });
@@ -158,40 +170,111 @@ describe("applying with an incomplete package", () => {
     );
   });
 
-  it("stops all sending when an application slips out without its cover letter, until the user resumes", async () => {
+  it("pauses all sending when an application slips out without its cover letter, then resumes by itself once a test fill is complete", async () => {
+    release("r1");
     const jobKey = jobs[next++];
-    fake.docs = complete(jobKey);
-    // The form had a place for a cover letter and the fill reports it sent without one.
-    fake.fill = sent({ answers: [{ label: "Resume", value: "Ada_Resume.pdf" }] });
-    expect((await run.applyToJob(userId, jobKey, "submit")).status).toBe("submitted");
-    expect(await halted()).toBe(
-      `LeoPad stopped sending. The application to Acme ${next} (Systems Analyst ${next}) went out, but the form had a place for a cover letter and none was attached.`,
-    );
+    // The form has a place for a cover letter and doesn't take the upload, and the form check misses it.
+    fake.form.takesCoverLetter = false;
+    expect(await send(jobKey)).toMatchObject({ status: "submitted", audit: ["the form had a place for a cover letter and none was attached"] });
+    const reason = `LeoPad paused sending. The application to Acme ${next} (Systems Analyst ${next}) went out, but the form had a place for a cover letter and none was attached.`;
+    expect(await halted()).toBe(reason);
 
+    // Nothing more goes out, by the scheduler's path or "Send next now".
     const after = jobs[next++];
-    fake.docs = complete(after);
-    fake.fill = sent();
     fake.browserOpened = 0;
-    const blocked = await run.applyToJob(userId, after, "submit");
-    expect(blocked).toMatchObject({ status: "skipped", blocked: true, reason: await halted() });
+    expect(await send(after)).toMatchObject({ status: "skipped", blocked: true, reason });
     expect(fake.browserOpened).toBe(0);
     expect(await attempts(after)).toEqual([]);
-
     const now = await import("@/lib/apply/now");
-    expect(await now.startApplying(userId, 1)).toEqual({ error: "Sending is stopped. Resume it first.", status: 409 });
+    expect(await now.startApplying(userId, 1)).toEqual({ error: "Sending is paused while LeoPad checks itself. It resumes on its own.", status: 409 });
 
-    await settings.clearHalt(userId);
-    expect((await run.applyToJob(userId, after, "submit")).status).toBe("submitted");
+    // The self-check fills the same form as a dry run. Still broken: sending stays paused.
+    expect(await recover.recoverFromHalt()).toEqual({
+      state: "still_wrong", note: "On a test fill, the form had a place for a cover letter and none was attached.", usedBrowser: true,
+    });
+    expect(await halted()).toBe(reason);
+    expect(await recover.haltView()).toMatchObject({ checkConclusive: true, waitingForFix: false });
+    // It doesn't check again right away.
+    fake.formFilled = 0;
+    expect(await recover.recoverFromHalt()).toEqual({ state: "not_due" });
+    expect(fake.formFilled).toBe(0);
+
+    // An hour later the form takes the cover letter: the check is clean and sending resumes, with nobody pressing anything.
+    fake.form.takesCoverLetter = true;
+    await anHourLater();
+    expect(await recover.recoverFromHalt()).toMatchObject({ state: "resumed" });
+    expect(await halted()).toBeNull();
+    expect(await recover.haltView()).toBeNull();
+    expect((await send(after)).status).toBe("submitted");
+    // The checks themselves never submitted anything.
+    expect(await attempts(jobKey)).toHaveLength(1);
+    expect((await attempts(jobKey, "dry_run")).map((a) => a.status)).toEqual(["dry_run", "dry_run"]);
+  });
+
+  it("waits for a fix when a release that resumed itself sends another incomplete application", async () => {
+    release("r1");
+    fake.form.takesCoverLetter = false;
+    expect((await send(jobs[next++])).status).toBe("submitted");
+    expect(await halted()).not.toBeNull();
+    // Release r1 already cleared itself once; its checks aren't trusted a second time.
+    fake.form.takesCoverLetter = true;
+    fake.formFilled = 0;
+    expect(await recover.recoverFromHalt()).toEqual({ state: "waiting_for_fix" });
+    expect(fake.formFilled).toBe(0);
+    expect(await recover.haltView()).toMatchObject({ waitingForFix: true });
+    expect(await halted()).not.toBeNull();
+
+    // A new release checks itself straight away and resumes.
+    release("r2");
+    expect(await recover.recoverFromHalt()).toMatchObject({ state: "resumed" });
     expect(await halted()).toBeNull();
   });
 
-  it("stops all sending when the record shows the uploaded resume went out", async () => {
-    const jobKey = jobs[next++];
-    // The package claims to be tailored for this job, but the file is the uploaded resume.
-    fake.docs = { ...complete(jobKey), resume: { name: "Ada_Resume.pdf", buffer: uploaded } };
-    expect((await run.applyToJob(userId, jobKey, "submit")).status).toBe("submitted");
+  it("pauses when the record shows the uploaded resume went out, and tries again soon when a test fill can't finish", async () => {
+    release("r3");
+    fake.docs = wrongFile;
+    expect((await send(jobs[next++])).status).toBe("submitted");
     expect(await halted()).toContain("the uploaded resume was sent, not the tailored one");
-    await settings.clearHalt(userId);
+
+    // A captcha stops the test fill: no verdict, so it stays paused and tries again at the next run.
+    fake.form.loads = false;
+    expect(await recover.recoverFromHalt()).toEqual({ state: "inconclusive", note: "A captcha blocked the form.", usedBrowser: true });
+    expect(await halted()).not.toBeNull();
+    expect(await recover.haltView()).toMatchObject({ checkConclusive: false, waitingForFix: false });
+    // The form loads, the file is still the uploaded resume: still wrong.
+    fake.form.loads = true;
+    expect(await recover.recoverFromHalt()).toMatchObject({ state: "still_wrong", note: "On a test fill, the uploaded resume was sent, not the tailored one." });
+    // Fixed: resumes.
+    fake.docs = complete;
+    await anHourLater();
+    expect(await recover.recoverFromHalt()).toMatchObject({ state: "resumed" });
+    expect(await halted()).toBeNull();
+  });
+
+  it("stops checking on a release after four checks find the problem, until the next release", async () => {
+    release("r4");
+    fake.form.takesCoverLetter = false;
+    expect((await send(jobs[next++])).status).toBe("submitted");
+    for (let check = 1; check <= 4; check++) {
+      expect((await recover.recoverFromHalt()).state).toBe("still_wrong");
+      await anHourLater();
+    }
+    fake.formFilled = 0;
+    expect(await recover.recoverFromHalt()).toEqual({ state: "waiting_for_fix" });
+    expect(fake.formFilled).toBe(0);
+
+    release("r5");
+    expect((await recover.recoverFromHalt()).state).toBe("still_wrong");
+    fake.form.takesCoverLetter = true;
+    await anHourLater();
+    expect((await recover.recoverFromHalt()).state).toBe("resumed");
+    expect(await halted()).toBeNull();
+  });
+
+  it("clears a pause that has no record behind it, since nothing else would", async () => {
+    await db.sql("update apply_settings set halted_reason = 'left over', halted_at = now() where user_id = $1", [userId]);
+    expect(await recover.recoverFromHalt()).toEqual({ state: "none" });
+    expect(await halted()).toBeNull();
   });
 });
 
