@@ -14,6 +14,7 @@ import { prefillApplication } from "@/lib/profile/settings";
 import { AiConsentToggle } from "@/components/AiConsent";
 import { ApplicationEmail, AutoApplySettings } from "@/components/AutoApplySettings";
 import { QuestionCards } from "@/components/QuestionCards";
+import { CompanyLists } from "@/components/CompanyLists";
 import { SettingsView } from "@/components/SettingsView";
 
 export default async function SettingsPage() {
@@ -57,6 +58,7 @@ export default async function SettingsPage() {
               <AiConsentToggle enabled={consented} />
             </>
           }
+          companies={<CompanyLists only={applySettings.onlyCompanies} avoid={applySettings.skipCompanies} />}
           waitingQuestions={<QuestionCards questions={questions} bank={bank} part="waiting" />}
           savedAnswers={<QuestionCards questions={questions} bank={bank} part="saved" />}
           commonQuestions={<QuestionCards questions={questions} bank={bank} part="bank" />}

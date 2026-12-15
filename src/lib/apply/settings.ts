@@ -15,6 +15,8 @@ export interface ApplySettings {
 export interface ApplySettingsView extends ApplySettings {
   pausedUntil: string | null;
   skipCompanies: string[];
+  /** When not empty, auto-apply applies only to these companies. */
+  onlyCompanies: string[];
   /** Where the user's day starts and ends, for the daily limit. */
   timeZone: string;
   /** Why scheduled applications can't go out right now, or null. */
@@ -26,8 +28,8 @@ export interface ApplySettingsView extends ApplySettings {
 export const DEFAULT_TIME_ZONE = "America/Los_Angeles";
 
 export async function getApplySettings(userId: string): Promise<ApplySettingsView> {
-  const [row] = await sql<{ enabled: boolean; daily_limit: number; min_verdict: string; paused_until: Date | null; skip_companies: string[]; time_zone: string; stopped_reason: string | null; halted_reason: string | null }>(
-    "select enabled, daily_limit, min_verdict, case when paused_until > now() then paused_until end as paused_until, skip_companies, time_zone, stopped_reason, halted_reason from apply_settings where user_id = $1",
+  const [row] = await sql<{ enabled: boolean; daily_limit: number; min_verdict: string; paused_until: Date | null; skip_companies: string[]; only_companies: string[]; time_zone: string; stopped_reason: string | null; halted_reason: string | null }>(
+    "select enabled, daily_limit, min_verdict, case when paused_until > now() then paused_until end as paused_until, skip_companies, only_companies, time_zone, stopped_reason, halted_reason from apply_settings where user_id = $1",
     [userId],
   );
   return {
@@ -36,6 +38,7 @@ export async function getApplySettings(userId: string): Promise<ApplySettingsVie
     minVerdict: row?.min_verdict === "strong" ? "strong" : "good",
     pausedUntil: row?.paused_until ? new Date(row.paused_until).toISOString() : null,
     skipCompanies: row?.skip_companies ?? [],
+    onlyCompanies: row?.only_companies ?? [],
     timeZone: row?.time_zone ?? DEFAULT_TIME_ZONE,
     stoppedReason: row?.stopped_reason ?? null,
     haltedReason: row?.halted_reason ?? null,
@@ -47,6 +50,15 @@ export async function saveSkipCompanies(userId: string, companies: string[]): Pr
   await sql(
     `insert into apply_settings (user_id, skip_companies, updated_at) values ($1, $2, now())
      on conflict (user_id) do update set skip_companies = excluded.skip_companies, updated_at = now()`,
+    [userId, companies],
+  );
+}
+
+/** Replaces the list of companies auto-apply is limited to; empty means any company. */
+export async function saveOnlyCompanies(userId: string, companies: string[]): Promise<void> {
+  await sql(
+    `insert into apply_settings (user_id, only_companies, updated_at) values ($1, $2, now())
+     on conflict (user_id) do update set only_companies = excluded.only_companies, updated_at = now()`,
     [userId, companies],
   );
 }

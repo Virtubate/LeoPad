@@ -8,6 +8,9 @@ export default async function ActivityPage() {
   return attempts.length ? (
     <ApplyActivity attempts={attempts} />
   ) : (
-    <div className="card p-10 text-center text-slate-500">Nothing yet. Turn on auto-apply and everything the agent does shows up here.</div>
+    <div className="rounded-2xl bg-slate-50 px-6 py-12 text-center">
+      <p className="font-display text-xl">Nothing yet</p>
+      <p className="mt-1 text-sm text-slate-500">Turn on the LeoPad agent and everything it tries shows up here.</p>
+    </div>
   );
 }

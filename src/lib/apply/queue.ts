@@ -27,6 +27,7 @@ export async function upNext(
      left join apply_settings s on s.user_id = f.user_id
      where f.user_id = $1 and f.verdict = any($2::text[])
        and not exists (select 1 from unnest(coalesce(s.skip_companies, '{}')) c where lower(j.company) = lower(c))
+       and (cardinality(coalesce(s.only_companies, '{}')) = 0 or exists (select 1 from unnest(s.only_companies) c where lower(j.company) = lower(c)))
        and (a.status is null or a.status = 'saved')
        and not exists (select 1 from apply_attempts t where t.user_id = f.user_id and t.job_key = f.job_key and t.mode = 'submit'
                        and ((t.status = 'skipped' and t.created_at > now() - make_interval(days => ${HOLD.skippedDays}))

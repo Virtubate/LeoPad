@@ -65,6 +65,7 @@ export async function getBacklog(userId: string): Promise<Backlog> {
        ) t on true
        where f.user_id = $1 and f.verdict = any($2::text[])
          and not exists (select 1 from unnest(coalesce(s.skip_companies, '{}')) c where lower(j.company) = lower(c))
+         and (cardinality(coalesce(s.only_companies, '{}')) = 0 or exists (select 1 from unnest(s.only_companies) c where lower(j.company) = lower(c)))
          and (a.status is null or a.status = 'saved')
        order by f.score desc`,
       [userId, verdicts],

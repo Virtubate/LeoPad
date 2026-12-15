@@ -1,7 +1,9 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireUser } from "@/lib/core/auth";
 import { getApplySettings } from "@/lib/apply/settings";
+import { JOBS_VIEW_COOKIE, readJobsView } from "@/lib/jobs/filters";
 import { browserAvailable } from "@/lib/apply/browser";
 import { sql } from "@/lib/core/db";
 import { BACKLOG_DAYS, fitStatus, reviewSummary } from "@/lib/matching/fits";
@@ -80,7 +82,15 @@ export default async function Dashboard() {
         <AiConsentCard purpose="Check how well your experience fits each job" />
       )}
       {status.activeJobs > 0 ? (
-        <MatchList matches={matches} needsSponsorship={profile.needsSponsorship} minVerdict={settings.minVerdict} canAutoApply={canAutoApply} />
+        <MatchList
+          matches={matches}
+          needsSponsorship={profile.needsSponsorship}
+          minVerdict={settings.minVerdict}
+          canAutoApply={canAutoApply}
+          onlyCompanies={settings.onlyCompanies}
+          skipCompanies={settings.skipCompanies}
+          savedView={readJobsView((await cookies()).get(JOBS_VIEW_COOKIE)?.value)}
+        />
       ) : (
         <div className="card p-10 text-center text-slate-600">
           Gathering openings from {status.totalBoards} company career pages. This takes about a minute the first time.

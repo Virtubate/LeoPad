@@ -1,19 +1,23 @@
-import { MAX_DAILY, saveApplySettings, saveSkipCompanies, saveTimeZone, VERDICTS } from "@/lib/apply/settings";
+import { MAX_DAILY, saveApplySettings, saveOnlyCompanies, saveSkipCompanies, saveTimeZone, VERDICTS } from "@/lib/apply/settings";
 import { validTimeZone } from "@/lib/apply/top";
 import { error, guard, readJson } from "@/lib/core/http";
 
-/** Saves `{enabled, dailyLimit, minVerdict}`, or just `{skipCompanies}` (never auto-applied to), or just `{timeZone}` (from the browser). */
+/**
+ * Saves `{enabled, dailyLimit, minVerdict}`, or just `{skipCompanies}` (never auto-applied to), or just
+ * `{onlyCompanies}` (the only ones auto-applied to), or just `{timeZone}` (from the browser).
+ */
 export async function POST(request: Request) {
   const auth = await guard(request);
   if ("response" in auth) return auth.response;
   const body = await readJson(request);
-  if (Array.isArray(body?.skipCompanies)) {
+  const list = Array.isArray(body?.skipCompanies) ? body.skipCompanies : Array.isArray(body?.onlyCompanies) ? body.onlyCompanies : null;
+  if (list) {
     const seen = new Set<string>();
-    const companies = (body.skipCompanies as unknown[])
+    const companies = (list as unknown[])
       .map((c) => String(c).trim().slice(0, 100))
       .filter((c) => c && !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase()))
       .slice(0, 200);
-    await saveSkipCompanies(auth.user.id, companies);
+    await (Array.isArray(body?.skipCompanies) ? saveSkipCompanies : saveOnlyCompanies)(auth.user.id, companies);
     return Response.json({ ok: true });
   }
   if (body?.timeZone !== undefined) {

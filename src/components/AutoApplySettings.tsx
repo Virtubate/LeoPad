@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson, timeAgo } from "@/lib/core/client";
-import { TagInput } from "./TagInput";
 
 interface EmailAccount {
   address: string;
@@ -108,7 +107,6 @@ interface Settings {
   enabled: boolean;
   dailyLimit: number;
   minVerdict: "strong" | "good";
-  skipCompanies: string[];
 }
 
 export function AutoApplySettings({ initial, ready }: { initial: Settings; ready: string | null }) {
@@ -172,20 +170,6 @@ export function AutoApplySettings({ initial, ready }: { initial: Settings; ready
             <option value="strong">Strong fits only</option>
           </select>
         </div>
-      </div>
-      <div>
-        <label className="label" htmlFor="skip-companies">Never auto-apply to</label>
-        <TagInput
-          id="skip-companies"
-          value={s.skipCompanies}
-          placeholder="Company name, then Enter"
-          onChange={async (skipCompanies) => {
-            setS({ ...s, skipCompanies });
-            const result = await postJson("/api/apply/settings", { skipCompanies });
-            setMessage(result.ok ? { ok: true, text: "Saved." } : { ok: false, text: result.error });
-          }}
-        />
-        <p className="hint">You can still apply to these yourself from Jobs.</p>
       </div>
       {message && <p className={`text-sm ${message.ok ? "text-emerald-700" : "text-rose-600"}`}>{message.text}</p>}
     </section>

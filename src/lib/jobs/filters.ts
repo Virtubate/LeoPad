@@ -29,10 +29,63 @@ export interface JobFilters {
   maxYears: number | null;
   workplaces: Workplace[];
   minPay: number;
+  /** Also hide jobs that don't state the years of experience they ask for. */
+  yearsStated: boolean;
+  /** Also hide jobs that don't list pay. */
+  payListed: boolean;
+  /** Only jobs known to sponsor visas. */
   sponsorsOnly: boolean;
 }
 
-export const NO_FILTERS: JobFilters = { where: [], levels: [], maxYears: null, workplaces: [], minPay: 0, sponsorsOnly: false };
+export const NO_FILTERS: JobFilters = { where: [], levels: [], maxYears: null, workplaces: [], minPay: 0, yearsStated: false, payListed: false, sponsorsOnly: false };
+
+/** The Jobs page view the user left: filters, fit, sort, tab. Kept in a cookie so the page renders with it. */
+export interface SavedJobsView {
+  filters: JobFilters;
+  fitFilter: "any" | "good" | "strong";
+  sort: "fit" | "newest";
+  view: "review" | "saved" | "all";
+  newOnly: boolean;
+}
+
+export const JOBS_VIEW_COOKIE = "leopad_jobs_view";
+
+export const DEFAULT_JOBS_VIEW: SavedJobsView = { filters: NO_FILTERS, fitFilter: "any", sort: "fit", view: "review", newOnly: false };
+
+/** The saved view from the cookie's value, with anything missing or malformed set to the default. */
+export function readJobsView(raw: string | undefined): SavedJobsView {
+  let r: Record<string, unknown> = {};
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object") r = parsed;
+  } catch {
+    // A damaged cookie falls back to the default view.
+  }
+  const pick = <T extends string>(v: unknown, options: readonly T[], fallback: T): T => (options.includes(v as T) ? (v as T) : fallback);
+  return {
+    filters: readFilters(r.filters),
+    fitFilter: pick(r.fitFilter, ["any", "good", "strong"], "any"),
+    sort: pick(r.sort, ["fit", "newest"], "fit"),
+    view: pick(r.view, ["review", "saved", "all"], "review"),
+    newOnly: r.newOnly === true,
+  };
+}
+
+/** Filters saved by an older version of the page, with anything missing or malformed reset. */
+export function readFilters(raw: unknown): JobFilters {
+  const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 30) : []);
+  return {
+    where: strings(r.where),
+    levels: strings(r.levels).filter((l): l is Level => (LEVELS as readonly string[]).includes(l)),
+    maxYears: typeof r.maxYears === "number" ? r.maxYears : null,
+    workplaces: strings(r.workplaces).filter((w): w is Workplace => (WORKPLACES as readonly string[]).includes(w)),
+    minPay: typeof r.minPay === "number" ? r.minPay : 0,
+    yearsStated: r.yearsStated === true,
+    payListed: r.payListed === true,
+    sponsorsOnly: r.sponsorsOnly === true,
+  };
+}
 
 export interface Filterable {
   title: string;
@@ -44,8 +97,8 @@ export interface Filterable {
 }
 
 /**
- * Whether a job passes the Jobs page filters. Jobs that don't state years or pay are kept, as on
- * most job boards, because many good postings leave them out.
+ * Whether a job passes the Jobs page filters. Jobs that don't state years or pay are kept unless
+ * `yearsStated` or `payListed` is on, as on most job boards, because many good postings leave them out.
  */
 export function passesFilters(job: Filterable, f: JobFilters): boolean {
   if (f.where.length) {
@@ -53,10 +106,10 @@ export function passesFilters(job: Filterable, f: JobFilters): boolean {
     if (!f.where.some((w) => text.includes(w.toLowerCase()))) return false;
   }
   if (f.levels.length && !f.levels.includes(jobLevel(job.title))) return false;
-  if (f.maxYears !== null && job.years !== null && job.years > f.maxYears) return false;
+  if (f.maxYears !== null && (job.years === null ? f.yearsStated : job.years > f.maxYears)) return false;
   if (f.workplaces.length && !f.workplaces.includes(jobWorkplace(job.locations, job.remote))) return false;
-  if (f.minPay > 0 && job.pay && job.pay.max < f.minPay) return false;
-  if (f.sponsorsOnly && job.sponsorship === "no") return false;
+  if (f.minPay > 0 && (job.pay ? job.pay.max < f.minPay : f.payListed)) return false;
+  if (f.sponsorsOnly && job.sponsorship !== "yes" && job.sponsorship !== "likely") return false;
   return true;
 }
 

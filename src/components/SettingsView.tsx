@@ -55,6 +55,7 @@ export function SettingsView(props: {
   hasResume: boolean;
   resumeProfile: { profile: ResumeProfile; readAt: string } | null;
   autoApply: ReactNode;
+  companies: ReactNode;
   waitingQuestions: ReactNode;
   savedAnswers: ReactNode;
   commonQuestions: ReactNode;
@@ -382,6 +383,9 @@ export function SettingsView(props: {
                 <p className="hint">Jobs here rank a little higher.</p>
               </div>
               {yesNo("preferences", "relocate", "Willing to relocate?")}
+            </Block>
+            <Block title="Companies" hint="Which companies auto-apply sends applications to. Saved as you change them.">
+              {props.companies}
             </Block>
             <Block title="Pay and timing">
               <Grid>

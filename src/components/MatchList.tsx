@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { TOP_COUNT } from "@/lib/apply/top";
 import { postJson, safeUrl } from "@/lib/core/client";
 import { formSource } from "@/lib/apply/form-sources";
-import { activeFilterCount, LEVELS, NO_FILTERS, passesFilters, postedAgo, topPlaces, WORKPLACES, type JobFilters } from "@/lib/jobs/filters";
+import { activeFilterCount, JOBS_VIEW_COOKIE, LEVELS, NO_FILTERS, passesFilters, postedAgo, topPlaces, WORKPLACES, type JobFilters, type SavedJobsView } from "@/lib/jobs/filters";
 import type { MatchView } from "@/lib/matching/matches";
 import { Bookmark, BookmarkCheck, Check, ExternalLink, FileText, MapPin, Search, Sparkles, X } from "lucide-react";
 import { CompanyAvatar } from "./CompanyAvatar";
@@ -130,20 +130,23 @@ function Details({ m, status, onClose, onStatus }: { m: MatchView; status: strin
   );
 }
 
-export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply }: {
+export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply, onlyCompanies, skipCompanies, savedView }: {
   matches: MatchView[];
   needsSponsorship: boolean;
   minVerdict: string;
   canAutoApply: boolean;
+  onlyCompanies: string[];
+  skipCompanies: string[];
+  savedView: SavedJobsView;
 }) {
   const router = useRouter();
   const [statuses, setStatuses] = useState<Record<string, string | null>>(() => Object.fromEntries(matches.map((m) => [m.key, m.status])));
-  const [view, setView] = useState<View>("review");
-  const [fitFilter, setFitFilter] = useState<FitFilter>("any");
-  const [sort, setSort] = useState<Sort>("fit");
+  const [view, setView] = useState<View>(savedView.view);
+  const [fitFilter, setFitFilter] = useState<FitFilter>(savedView.fitFilter);
+  const [sort, setSort] = useState<Sort>(savedView.sort);
   const [query, setQuery] = useState("");
-  const [newOnly, setNewOnly] = useState(false);
-  const [filters, setFilters] = useState<JobFilters>({ ...NO_FILTERS, sponsorsOnly: needsSponsorship });
+  const [newOnly, setNewOnly] = useState(savedView.newOnly);
+  const [filters, setFilters] = useState<JobFilters>(savedView.filters);
   const [placeQuery, setPlaceQuery] = useState("");
   const places = useMemo(() => topPlaces(matches), [matches]);
   const setFilter = <K extends keyof JobFilters>(key: K, value: JobFilters[K]) => {
@@ -157,8 +160,18 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
   const [applying, setApplying] = useState<Record<string, boolean>>({});
   const [topBusy, setTopBusy] = useState(false);
 
+  // The filters, fit, sort and tab stay as the user left them; the server reads this cookie.
+  useEffect(() => {
+    const value = encodeURIComponent(JSON.stringify({ filters, fitFilter, sort, view, newOnly }));
+    document.cookie = `${JOBS_VIEW_COOKIE}=${value}; path=/; max-age=31536000; samesite=lax`;
+  }, [filters, fitFilter, sort, view, newOnly]);
+
+  const allowedCompany = (company: string) => {
+    const c = company.toLowerCase();
+    return !skipCompanies.some((x) => x.toLowerCase() === c) && (!onlyCompanies.length || onlyCompanies.some((x) => x.toLowerCase() === c));
+  };
   const queued = (m: MatchView) =>
-    fillable(m) && !statuses[m.key] && (m.fit?.verdict === "strong" || (minVerdict !== "strong" && m.fit?.verdict === "good"));
+    fillable(m) && !statuses[m.key] && allowedCompany(m.company) && (m.fit?.verdict === "strong" || (minVerdict !== "strong" && m.fit?.verdict === "good"));
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -261,27 +274,47 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply 
           {() => LEVELS.map((l) => <MenuOption key={l} selected={filters.levels.includes(l)} onClick={() => setFilter("levels", toggle(filters.levels, l))}>{l}</MenuOption>)}
         </FilterMenu>
         <FilterMenu label={filters.maxYears === null ? "Experience" : `Up to ${filters.maxYears} yrs`} active={filters.maxYears !== null}>
-          {(close) =>
-            ([null, 2, 4, 6, 8, 10] as const).map((y) => (
-              <MenuOption key={String(y)} selected={filters.maxYears === y} onClick={() => { setFilter("maxYears", y); close(); }}>
-                {y === null ? "Any experience" : `Asks for ${y} years or fewer`}
-              </MenuOption>
-            ))
-          }
+          {(close) => (
+            <>
+              {([null, 2, 4, 6, 8, 10] as const).map((y) => (
+                <MenuOption key={String(y)} selected={filters.maxYears === y} onClick={() => { setFilter("maxYears", y); if (y === null) close(); }}>
+                  {y === null ? "Any experience" : `Asks for ${y} years or fewer`}
+                </MenuOption>
+              ))}
+              {filters.maxYears !== null && (
+                <div className="mt-1 border-t border-slate-100 pt-1">
+                  <MenuOption selected={filters.yearsStated} onClick={() => setFilter("yearsStated", !filters.yearsStated)}>Hide jobs that don&apos;t say</MenuOption>
+                </div>
+              )}
+            </>
+          )}
         </FilterMenu>
         <FilterMenu label={filters.workplaces.length ? filters.workplaces.join(", ") : "Workplace"} active={filters.workplaces.length > 0}>
           {() => WORKPLACES.map((w) => <MenuOption key={w} selected={filters.workplaces.includes(w)} onClick={() => setFilter("workplaces", toggle(filters.workplaces, w))}>{w}</MenuOption>)}
         </FilterMenu>
         <FilterMenu label={filters.minPay ? `$${filters.minPay / 1000}K+` : "Pay"} active={filters.minPay > 0}>
-          {(close) =>
-            [0, 80_000, 100_000, 120_000, 150_000, 180_000, 200_000].map((n) => (
-              <MenuOption key={n} selected={filters.minPay === n} onClick={() => { setFilter("minPay", n); close(); }}>
-                {n ? `$${n / 1000}K or more` : "Any pay"}
-              </MenuOption>
-            ))
-          }
+          {(close) => (
+            <>
+              {[0, 80_000, 100_000, 120_000, 150_000, 180_000, 200_000].map((n) => (
+                <MenuOption key={n} selected={filters.minPay === n} onClick={() => { setFilter("minPay", n); if (!n) close(); }}>
+                  {n ? `$${n / 1000}K or more` : "Any pay"}
+                </MenuOption>
+              ))}
+              {filters.minPay > 0 && (
+                <div className="mt-1 border-t border-slate-100 pt-1">
+                  <MenuOption selected={filters.payListed} onClick={() => setFilter("payListed", !filters.payListed)}>Hide jobs that don&apos;t list pay</MenuOption>
+                </div>
+              )}
+            </>
+          )}
         </FilterMenu>
-        <button className={filters.sponsorsOnly ? "pill-active" : "pill"} onClick={() => setFilter("sponsorsOnly", !filters.sponsorsOnly)}>Needs visa sponsorship</button>
+        <button
+          className={filters.sponsorsOnly ? "pill-active" : "pill"}
+          title="Only jobs whose company is known to sponsor visas. Most postings don't say either way."
+          onClick={() => setFilter("sponsorsOnly", !filters.sponsorsOnly)}
+        >
+          Known visa sponsors
+        </button>
         <FilterMenu label={fitFilter === "any" ? "AI fit" : fitFilter === "good" ? "Good fit or better" : "Strong fit"} active={fitFilter !== "any"} icon={<Sparkles className="h-3.5 w-3.5" />}>
           {(close) =>
             (["any", "good", "strong"] as const).map((v) => (

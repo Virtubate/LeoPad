@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { similarSaved } from "@/lib/answers/rules";
-import { jobLevel, jobWorkplace, NO_FILTERS, passesFilters, postedAgo, topPlaces } from "@/lib/jobs/filters";
+import { jobLevel, jobWorkplace, NO_FILTERS, passesFilters, postedAgo, readFilters, readJobsView, DEFAULT_JOBS_VIEW, topPlaces } from "@/lib/jobs/filters";
 import { companyDomain } from "@/lib/jobs/logos";
 
 const job = { title: "Product Analyst", locations: ["San Diego, CA"], remote: false, years: 3, pay: { min: 110000, max: 140000 }, sponsorship: "unknown" };
@@ -35,7 +35,11 @@ describe("passesFilters", () => {
     expect(passesFilters({ ...job, years: null }, { ...NO_FILTERS, maxYears: 2 })).toBe(true);
     expect(passesFilters(job, { ...NO_FILTERS, minPay: 150000 })).toBe(false);
     expect(passesFilters({ ...job, pay: null }, { ...NO_FILTERS, minPay: 150000 })).toBe(true);
+    expect(passesFilters({ ...job, years: null }, { ...NO_FILTERS, maxYears: 2, yearsStated: true })).toBe(false);
+    expect(passesFilters({ ...job, pay: null }, { ...NO_FILTERS, minPay: 150000, payListed: true })).toBe(false);
     expect(passesFilters({ ...job, sponsorship: "no" }, { ...NO_FILTERS, sponsorsOnly: true })).toBe(false);
+    expect(passesFilters({ ...job, sponsorship: "unknown" }, { ...NO_FILTERS, sponsorsOnly: true })).toBe(false);
+    expect(passesFilters({ ...job, sponsorship: "likely" }, { ...NO_FILTERS, sponsorsOnly: true })).toBe(true);
     expect(passesFilters(job, { ...NO_FILTERS, workplaces: ["Remote"] })).toBe(false);
     expect(passesFilters(job, { ...NO_FILTERS, levels: ["Mid level"] })).toBe(true);
   });
@@ -80,5 +84,23 @@ describe("postedAgo", () => {
     expect(postedAgo("2026-11-22T20:00:00Z", now)).toBe("3 weeks ago");
     expect(postedAgo("2026-08-01T20:00:00Z", now)).toBe("4 months ago");
     expect(postedAgo(null, now)).toBe("");
+  });
+});
+
+describe("readFilters", () => {
+  it("keeps valid saved filters and resets anything malformed", () => {
+    expect(readFilters({ where: ["Austin", 3], levels: ["Senior", "Wizard"], minPay: 120000, sponsorsOnly: true })).toEqual({
+      ...NO_FILTERS, where: ["Austin"], levels: ["Senior"], minPay: 120000, sponsorsOnly: true,
+    });
+    expect(readFilters("nonsense")).toEqual(NO_FILTERS);
+  });
+});
+
+describe("readJobsView", () => {
+  it("restores a saved view and falls back to the default for a damaged cookie", () => {
+    const saved = JSON.stringify({ filters: { minPay: 150000, payListed: true }, fitFilter: "strong", sort: "newest", view: "saved", newOnly: true });
+    expect(readJobsView(saved)).toEqual({ filters: { ...NO_FILTERS, minPay: 150000, payListed: true }, fitFilter: "strong", sort: "newest", view: "saved", newOnly: true });
+    expect(readJobsView("{oops")).toEqual(DEFAULT_JOBS_VIEW);
+    expect(readJobsView(JSON.stringify({ sort: "random" })).sort).toBe("fit");
   });
 });

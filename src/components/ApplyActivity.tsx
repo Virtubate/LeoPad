@@ -1,18 +1,19 @@
+"use client";
+
 import type { AttemptView } from "@/lib/apply/attempts";
 import { safeUrl } from "@/lib/core/client";
-import { ExternalLink } from "lucide-react";
+import { ChevronRight, ExternalLink } from "lucide-react";
+import { useState } from "react";
+import { CompanyAvatar } from "./CompanyAvatar";
 import { ResumeChanges } from "./ResumeChanges";
 
 const ATTEMPT: Record<string, { label: string; className: string }> = {
   submitted: { label: "Submitted", className: "bg-emerald-50 text-emerald-700" },
-  dry_run: { label: "Test fill, not submitted", className: "bg-slate-100 text-slate-700" },
+  dry_run: { label: "Test fill", className: "bg-slate-100 text-slate-700" },
   needs_answers: { label: "Needs your answers", className: "bg-amber-50 text-amber-800" },
   skipped: { label: "Skipped", className: "bg-slate-100 text-slate-600" },
-  failed: { label: "Failed", className: "bg-rose-50 text-rose-700" },
+  failed: { label: "Didn't go through", className: "bg-rose-50 text-rose-700" },
 };
-
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export function ProofLinks({ attempt: a }: { attempt: Pick<AttemptView, "id" | "hasResume" | "hasCoverLetter" | "hasFormScreenshot" | "hasScreenshot" | "status" | "tailoring"> }) {
   const links = [
@@ -37,54 +38,130 @@ export function ProofLinks({ attempt: a }: { attempt: Pick<AttemptView, "id" | "
   );
 }
 
+const TABS = [
+  { key: "all", label: "All" },
+  { key: "submitted", label: "Submitted", green: true },
+  { key: "needs_answers", label: "Needs you" },
+  { key: "failed", label: "Didn't go through" },
+  { key: "skipped", label: "Skipped" },
+  { key: "dry_run", label: "Test fills" },
+] as const;
+
+type Tab = (typeof TABS)[number]["key"];
+
+function dayLabel(iso: string): string {
+  const d = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+}
+
+const time = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+/** Everything the agent tried, newest first, grouped by day, filterable by outcome. */
 export function ApplyActivity({ attempts }: { attempts: AttemptView[] }) {
-  if (!attempts.length) return null;
+  const [tab, setTab] = useState<Tab>("all");
+  const [query, setQuery] = useState("");
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const visible = attempts.filter(
+    (a) => (tab === "all" || a.status === tab) && words.every((w) => `${a.company} ${a.title}`.toLowerCase().includes(w)),
+  );
+  const days: { label: string; items: AttemptView[] }[] = [];
+  for (const a of visible) {
+    const label = dayLabel(a.createdAt);
+    const last = days[days.length - 1];
+    if (last?.label === label) last.items.push(a);
+    else days.push({ label, items: [a] });
+  }
+
   return (
-    <section className="card p-6">
-      <h2 className="font-semibold">Auto-apply activity</h2>
-      <p className="mt-1 text-sm text-slate-600">Every application LeoPad tried, with what it entered and a screenshot of the form.</p>
-      <ul className="mt-4 divide-y divide-slate-100">
-        {attempts.map((a) => (
-          <li key={a.id} className="py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${ATTEMPT[a.status]?.className ?? ""}`}>
-                {ATTEMPT[a.status]?.label ?? a.status}
-              </span>
-              <a href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
-                {a.title}
-              </a>
-              <span className="text-sm text-slate-600">{a.company}</span>
-              <span className="ml-auto text-xs text-slate-500">{when(a.createdAt)}</span>
-            </div>
-            <p className="mt-1 text-sm text-slate-700">{a.reason}</p>
-            <ProofLinks attempt={a} />
-            {(a.answers.length > 0 || a.hasScreenshot) && (
-              <details className="mt-1 text-sm">
-                <summary className="cursor-pointer text-xs font-medium text-slate-900">What LeoPad entered</summary>
-                {a.answers.length > 0 && (
-                  <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                    {a.answers.map((x, i) => (
-                      <div key={i} className="contents">
-                        <dt className="text-slate-500">{x.label}</dt>
-                        <dd className="text-slate-800">{x.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {a.hasScreenshot && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={`/api/apply/screenshot/${a.id}`}
-                    alt={`The application form for ${a.title}`}
-                    loading="lazy"
-                    className="mt-3 max-h-[32rem] w-full rounded-lg border border-slate-200 object-contain object-top"
-                  />
-                )}
-              </details>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap gap-8">
+          {TABS.map((t) => {
+            const n = t.key === "all" ? attempts.length : attempts.filter((a) => a.status === t.key).length;
+            if (n === 0 && t.key !== "all" && t.key !== "submitted") return null;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTab(t.key)}
+                className={`border-b-2 pb-2 text-left transition ${tab === t.key ? "border-slate-950" : "border-transparent hover:border-slate-200"}`}
+              >
+                <span className={`block text-3xl font-semibold ${"green" in t && n ? "text-emerald-700" : n ? "text-slate-950" : "text-slate-300"}`}>{n}</span>
+                <span className="text-sm text-slate-500">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <input className="input max-w-56 rounded-full" placeholder="Search companies" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      <p className="text-xs text-slate-400">Every application LeoPad tried, with what it entered, the documents it sent and a screenshot of the form.</p>
+
+      {days.map((day) => (
+        <section key={day.label}>
+          <h3 className="eyebrow mb-1">{day.label}</h3>
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
+            {day.items.map((a) => <AttemptRow key={a.id} a={a} />)}
+          </ul>
+        </section>
+      ))}
+      {visible.length === 0 && <p className="border-t border-slate-100 py-8 text-center text-sm text-slate-400">Nothing here.</p>}
+    </div>
+  );
+}
+
+function AttemptRow({ a }: { a: AttemptView }) {
+  const [open, setOpen] = useState(false);
+  const status = ATTEMPT[a.status];
+  const details = a.answers.length > 0 || a.hasScreenshot;
+  return (
+    <li className="py-3">
+      <div className="flex items-center gap-4">
+        <CompanyAvatar name={a.company} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-slate-950">{a.company || "Unknown company"}</p>
+          <a href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" className="block truncate text-sm text-slate-500 hover:text-slate-900">{a.title}</a>
+        </div>
+        <span className={`chip shrink-0 ${status?.className ?? "bg-slate-100 text-slate-600"}`}>{status?.label ?? a.status}</span>
+        <span className="hidden w-20 shrink-0 text-right text-sm text-slate-500 sm:block">{time(a.createdAt)}</span>
+      </div>
+      <div className="mt-1 pl-13">
+        <p className="text-sm text-slate-600">{a.reason}</p>
+        <ProofLinks attempt={a} />
+        {details && (
+          <button type="button" onClick={() => setOpen((o) => !o)} className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-slate-900 hover:underline">
+            <ChevronRight className={`h-3 w-3 transition ${open ? "rotate-90" : ""}`} />
+            What LeoPad entered
+          </button>
+        )}
+        {open && (
+          <div className="mt-2 rounded-xl border border-slate-200 bg-white p-4">
+            {a.answers.length > 0 && (
+              <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                {a.answers.map((x, i) => (
+                  <div key={i}>
+                    <dt className="text-xs text-slate-500">{x.label}</dt>
+                    <dd className="text-slate-900">{x.value}</dd>
+                  </div>
+                ))}
+              </dl>
             )}
-          </li>
-        ))}
-      </ul>
-    </section>
+            {a.hasScreenshot && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/api/apply/screenshot/${a.id}`}
+                alt={`The application form for ${a.title}`}
+                loading="lazy"
+                className={`${a.answers.length ? "mt-4" : ""} max-h-[32rem] w-full rounded-lg border border-slate-200 object-contain object-top`}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </li>
   );
 }
