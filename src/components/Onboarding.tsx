@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EEO_OPTIONS, VISA_STATUSES, WORK_MODES, type ApplicationProfile, type YesNo } from "@/lib/profile/application-profile";
 import { postJson } from "@/lib/core/client";
 import type { ResumeSuggestions } from "@/lib/profile/resume";
-import { fillFromReading, fillFromResume, type ResumeReading } from "@/lib/profile/settings";
+import { fillFromReading, fillFromResume, salaryNumber, type ResumeReading } from "@/lib/profile/settings";
 import type { SearchProfile } from "@/lib/core/types";
 import { AI_DISCLOSURE } from "./AiConsent";
 import { AddressInput } from "./AddressInput";
@@ -38,7 +38,21 @@ function Choice({ on, children, onClick }: { on: boolean; children: ReactNode; o
   );
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/**
+ * A labelled field. With `htmlFor` the label is tied to one input by id and the field itself is a
+ * plain box: a box of tags must not sit inside a <label>, where a click anywhere presses the first
+ * button in it, which is a tag's remove button.
+ */
+function Field({ label, hint, htmlFor, children }: { label: string; hint?: string; htmlFor?: string; children: ReactNode }) {
+  if (htmlFor) {
+    return (
+      <div>
+        <label className="label" htmlFor={htmlFor}>{label}</label>
+        {children}
+        {hint && <p className="hint">{hint}</p>}
+      </div>
+    );
+  }
   return (
     <label className="block">
       <span className="label">{label}</span>
@@ -59,6 +73,8 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
   const [aiOk, setAiOk] = useState(props.aiConsent);
   const [finishing, setFinishing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** The connected application inbox; applications go out with its address, so it replaces a typed email. */
+  const inbox = props.email?.address ?? null;
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
@@ -188,11 +204,9 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
       body: () => (
         <div className="space-y-5">
           <TagInput id="ob-core" value={search.coreSkills} onChange={(v) => setS("coreSkills", v)} placeholder="SQL, Tableau, requirements…" />
-          {search.secondarySkills.length > 0 && (
-            <Field label="Other skills">
-              <TagInput id="ob-other" value={search.secondarySkills} onChange={(v) => setS("secondarySkills", v)} />
-            </Field>
-          )}
+          <Field label="Other skills" htmlFor="ob-other" hint="Optional. These count once.">
+            <TagInput id="ob-other" value={search.secondarySkills} onChange={(v) => setS("secondarySkills", v)} placeholder="Type a skill and press Enter" />
+          </Field>
         </div>
       ),
     },
@@ -213,7 +227,7 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
               );
             })}
           </div>
-          <Field label="Preferred locations" hint="Optional.">
+          <Field label="Preferred locations" htmlFor="ob-loc" hint="Optional.">
             <TagInput id="ob-loc" value={search.preferredLocations} onChange={(v) => setS("preferredLocations", v)} placeholder="San Diego, Bay Area…" />
           </Field>
           {yesNo("preferences", "relocate", "Willing to relocate?")}
@@ -244,20 +258,26 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
     {
       id: "pay",
       title: "Let's talk pay",
-      why: "The lowest number hides jobs that pay less; employers never see it. The second is what I type when a form asks.",
-      done: () => !!app.preferences.salaryExpectation,
+      why: "I hide jobs that pay less than this. There is no upper limit: a job that pays more always shows. It is also the number I give when a form asks what you expect.",
+      done: () => search.salaryMin > 0 && !!app.preferences.salaryExpectation,
       body: () => (
-        <div className="grid gap-6 sm:grid-cols-2">
-          <Field label="Lowest yearly pay you'd take">
+        <div className="max-w-xs">
+          <Field label="Minimum yearly pay you expect" hint="You can give forms a higher number later, in Settings, Job preferences.">
             <input
               className="input py-3 text-base"
               inputMode="numeric"
+              autoFocus
               placeholder="$120,000"
               value={search.salaryMin ? `$${search.salaryMin.toLocaleString("en-US")}` : ""}
-              onChange={(e) => setS("salaryMin", Number(e.target.value.replace(/[^0-9]/g, "")) || 0)}
+              onChange={(e) => {
+                const pay = Number(e.target.value.replace(/[^0-9]/g, "")) || 0;
+                // The number for forms follows the minimum, unless the person set a different one in Settings.
+                const said = salaryNumber(app.preferences.salaryExpectation);
+                if (said === null || said === search.salaryMin) set("preferences", "salaryExpectation", pay ? `$${pay.toLocaleString("en-US")}` : "");
+                setS("salaryMin", pay);
+              }}
             />
           </Field>
-          <Field label="What to say on applications">{input("preferences", "salaryExpectation", { placeholder: "$150,000" })}</Field>
         </div>
       ),
     },
@@ -278,10 +298,16 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
       id: "contact",
       title: "How can employers reach you?",
       why: "Use the Gmail you made for applications; I read its inbox for codes and replies.",
-      done: () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(app.contact.email) && app.contact.phone.replace(/\D/g, "").length >= 10,
+      done: () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inbox ?? app.contact.email) && app.contact.phone.replace(/\D/g, "").length >= 10,
       body: () => (
         <div className="grid gap-6 sm:grid-cols-2">
-          <Field label="Email">{input("contact", "email", { type: "email", autoFocus: true })}</Field>
+          {inbox ? (
+            <Field label="Email" hint="Your connected application inbox. Applications go out with this address.">
+              <input className="input py-3 text-base text-slate-500" type="email" value={inbox} disabled readOnly />
+            </Field>
+          ) : (
+            <Field label="Email" hint="The next step connects this inbox, and applications go out with the connected address.">{input("contact", "email", { type: "email", autoFocus: true })}</Field>
+          )}
           <Field label="Phone">{input("contact", "phone", { type: "tel", placeholder: "(619) 555-0100" })}</Field>
         </div>
       ),
@@ -289,7 +315,7 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
     {
       id: "inbox",
       title: "Connect your application inbox",
-      why: "Greenhouse emails a security code on most applications. I read it from this inbox and type it in; without it, those applications can't go out.",
+      why: "Greenhouse emails a security code on most applications. I read it from this inbox and type it in, so applications go out with this address; without it, those applications can't go out.",
       optional: true,
       done: () => !!props.email,
       body: () => <ApplicationEmail account={props.email} bare />,

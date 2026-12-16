@@ -94,6 +94,10 @@ Before LeoPad applies for anyone, they fill in onboarding (or `/settings`): cont
 
 Onboarding asks for the AI's permission on its first step, with the resume, so the AI can read the resume straight away. The screen then polls `GET /api/resume/read` and fills the steps still ahead (current job, years, education, home city) with `fillFromReading`; what the person typed is never replaced. The header's "City, ST ZIP" is read without AI (`contactFromResume`). One optional step connects the application inbox, which Greenhouse's emailed security codes need.
 
+Applications go out with the connected inbox's address. `application-store.ts` puts that address in `contact.email` whenever the profile is read or saved (`withInboxEmail`), so an email typed by hand or read from the resume can't send a site's security code to an inbox LeoPad can't read. Settings and onboarding show the address read-only once an inbox is connected.
+
+Onboarding's `Field` takes `htmlFor` for a box of tags: inside a `<label>`, a click anywhere presses the first button in it, which removed the first tag.
+
 Place and company boxes suggest as you type (`core/words.ts`: `suggest`, by the start of a word), and the Where filter matches the same way.
 
 The Jobs page filters live in `jobs/filters.ts` (`JobFilters`, `passesFilters`) and are remembered in a cookie. `AllFilters.tsx` is the side panel holding every filter; its changes are a draft, counted live, and apply when "Show N jobs" is pressed.

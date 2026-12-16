@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import type { Backlog, BacklogItem } from "@/lib/apply/backlog";
 import { postJson, safeUrl } from "@/lib/core/client";
+import { ExternalLink } from "lucide-react";
 import { CompanyAvatar } from "./CompanyAvatar";
 
 const SITE: Record<string, string> = { greenhouse: "Greenhouse", ashby: "Ashby", lever: "Lever" };
@@ -42,12 +43,16 @@ function Row({ item, left, right, detail }: { item: BacklogItem; left?: ReactNod
       {left}
       <CompanyAvatar name={item.company} />
       <div className="min-w-0 flex-1">
-        <div className="truncate font-medium text-slate-900">{item.title}</div>
+        <a href={safeUrl(item.postingUrl)} target="_blank" rel="noopener noreferrer" title="View the job posting" className="group flex items-center gap-1.5 font-medium text-slate-900 hover:underline">
+          <span className="truncate">{item.title}</span>
+          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-slate-900" />
+        </a>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
           <span>{item.company}</span>
           <span>·</span>
           <span>{SITE[item.source] ?? item.source}</span>
           <span className={`rounded px-1.5 py-0.5 font-medium capitalize ${VERDICT[item.verdict] ?? "bg-slate-100 text-slate-600"}`}>{item.verdict} fit</span>
+          <a href={safeUrl(item.postingUrl)} target="_blank" rel="noopener noreferrer" className="font-medium text-slate-700 underline-offset-2 hover:text-slate-950 hover:underline">View posting</a>
         </div>
         {detail && <div className="mt-1 text-xs text-slate-600">{detail}</div>}
       </div>

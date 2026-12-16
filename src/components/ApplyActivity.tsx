@@ -124,7 +124,10 @@ function AttemptRow({ a }: { a: AttemptView }) {
         <CompanyAvatar name={a.company} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-slate-950">{a.company || "Unknown company"}</p>
-          <a href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" className="block truncate text-sm text-slate-500 hover:text-slate-900">{a.title}</a>
+          <a href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" title="View the job posting" className="group flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-900">
+            <span className="truncate">{a.title}</span>
+            {a.url && <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-slate-700 group-hover:underline">View posting <ExternalLink className="h-3 w-3" /></span>}
+          </a>
         </div>
         <span className={`chip shrink-0 ${status?.className ?? "bg-slate-100 text-slate-600"}`}>{status?.label ?? a.status}</span>
         <span className="hidden w-20 shrink-0 text-right text-sm text-slate-500 sm:block">{time(a.createdAt)}</span>

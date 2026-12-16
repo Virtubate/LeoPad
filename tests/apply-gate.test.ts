@@ -20,6 +20,8 @@ const fake = vi.hoisted(() => ({
   sitePlace: null as boolean | null,
   browserOpened: 0,
   formFilled: 0,
+  /** The email address the form was given. */
+  formEmail: "",
 }));
 
 vi.mock("server-only", () => ({}));
@@ -40,6 +42,7 @@ vi.mock("@/lib/apply/forms", () => ({
     questions: async () => ({ questions: [] }),
     fill: async (_page: unknown, _jobKey: string, ctx: FillContext) => {
       fake.formFilled++;
+      fake.formEmail = ctx.profile.contact.email;
       if (!fake.form.loads) return { status: "failed", reason: "A captcha blocked the form.", answers: [], unanswered: [], screenshot: null };
       const answers = [{ label: "Resume", value: ctx.resume.name }];
       if (ctx.coverLetter && fake.form.takesCoverLetter) answers.push({ label: "Cover letter", value: ctx.coverLetter.name });
@@ -59,7 +62,7 @@ const letter = pdf("a cover letter");
 
 describe("applying with an incomplete package", () => {
   const userId = randomUUID();
-  const jobs = Array.from({ length: 14 }, (_, i) => `greenhouse:acme:${i + 1}`);
+  const jobs = Array.from({ length: 16 }, (_, i) => `greenhouse:acme:${i + 1}`);
   const OTHER = "greenhouse:other:99";
   const tailoredIds = new Map<string, string>();
   let next = 0;
@@ -149,6 +152,29 @@ describe("applying with an incomplete package", () => {
     expect(result).toMatchObject({ status: "submitted", reason: "Confirmed.", audit: [] });
     expect(fake.formFilled).toBe(1);
     expect(await halted()).toBeNull();
+  });
+
+  it("applies with the connected inbox's address, not the email typed in the profile", async () => {
+    const store = await import("@/lib/profile/application-store");
+    expect((await store.getApplicationProfile(userId))?.contact.email).toBe("ada@example.test");
+    await db.sql("insert into email_accounts (user_id, address, secret_encrypted, status) values ($1, 'ada.applies@gmail.test', 'x', 'connected')", [userId]);
+    try {
+      expect((await send(jobs[next++])).status).toBe("submitted");
+      // Sites send their security codes to the address on the form, and this is the only inbox LeoPad can read.
+      expect(fake.formEmail).toBe("ada.applies@gmail.test");
+      // Saving a profile with another address doesn't bring it back.
+      const saved = (await store.getApplicationProfile(userId))!;
+      await store.saveApplicationProfile(userId, { ...saved, contact: { ...saved.contact, email: "ada@school.test" } });
+      expect((await store.getApplicationProfile(userId))?.contact.email).toBe("ada.applies@gmail.test");
+    } finally {
+      await db.sql("delete from email_accounts where user_id = $1", [userId]);
+    }
+    // With no inbox connected, the typed address is used.
+    const saved = (await store.getApplicationProfile(userId))!;
+    await store.saveApplicationProfile(userId, { ...saved, contact: { ...saved.contact, email: "ada@example.test" } });
+    expect((await send(jobs[next++])).status).toBe("submitted");
+    expect(fake.formEmail).toBe("ada@example.test");
+    fake.formFilled = 0;
   });
 
   it("refuses the uploaded resume while tailoring is on", async () => {

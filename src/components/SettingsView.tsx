@@ -62,6 +62,8 @@ export function SettingsView(props: {
   waiting: number;
   /** The Admin section, for the admin's account only. */
   admin?: ReactNode;
+  /** The connected application inbox, whose address applications go out with. */
+  inbox?: string | null;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -236,7 +238,15 @@ export function SettingsView(props: {
                 {text("contact", "preferredFirstName", "Preferred first name", { hint: "Optional." })}
               </Grid>
               <Grid>
-                {text("contact", "email", "Email for applications", { type: "email", hint: "Employers reply here; use your application Gmail." })}
+                {props.inbox ? (
+                  <div>
+                    <label className="label" htmlFor="contact-email">Email for applications</label>
+                    <input id="contact-email" type="email" className="input text-slate-500" value={props.inbox} disabled readOnly />
+                    <p className="hint">Your connected application inbox. To use another address, connect it under Auto-apply, Application email.</p>
+                  </div>
+                ) : (
+                  text("contact", "email", "Email for applications", { type: "email", hint: "Employers reply here. Connect this Gmail under Auto-apply, Application email, so LeoPad can read the security codes sites send." })
+                )}
                 {text("contact", "phone", "Phone", { type: "tel", placeholder: "(619) 555-0100" })}
               </Grid>
               <div>

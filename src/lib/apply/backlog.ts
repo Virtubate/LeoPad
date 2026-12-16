@@ -13,6 +13,8 @@ export interface BacklogItem {
   company: string;
   source: string;
   url: string;
+  /** The job posting, for reading what the job is. */
+  postingUrl: string;
   verdict: string;
   pinned: boolean;
   /** Why the job is in this section, from its latest attempt. */
@@ -81,7 +83,7 @@ export async function getBacklog(userId: string): Promise<Backlog> {
 
   const byKey = new Map(rows.map((r) => [r.job_key, r]));
   const item = (r: (typeof rows)[number], extra: Partial<BacklogItem> = {}): BacklogItem => ({
-    jobKey: r.job_key, title: r.title, company: r.company, source: r.source, url: r.apply_url || r.url,
+    jobKey: r.job_key, title: r.title, company: r.company, source: r.source, url: r.apply_url || r.url, postingUrl: r.url || r.apply_url,
     verdict: r.verdict, pinned: r.pinned, reason: null, retryAt: null, day: null, ...extra,
   });
 

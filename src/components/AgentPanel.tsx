@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AgentStatus } from "@/lib/agent/status";
-import { postJson } from "@/lib/core/client";
+import { postJson, safeUrl } from "@/lib/core/client";
 import { CompanyAvatar } from "./CompanyAvatar";
 import { CompanyQuestionCard, CountBadge } from "./QuestionCards";
 import { ArrowRight, ArrowUp, Check, X } from "lucide-react";
@@ -131,7 +131,7 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
                 <li key={j.jobKey} className="group flex items-center gap-3">
                   <CompanyAvatar name={j.company} size="h-8 w-8" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-900">{j.title}</p>
+                    <a href={safeUrl(j.url)} target="_blank" rel="noopener noreferrer" title="View the job posting" className="block truncate text-sm font-medium text-slate-900 hover:underline">{j.title}</a>
                     <p className="truncate text-xs text-slate-500">{j.company} · {j.verdict === "strong" ? "Strong fit" : "Good fit"}</p>
                   </div>
                   <button

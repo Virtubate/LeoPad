@@ -54,6 +54,7 @@ export default async function SettingsPage() {
           application={saved ?? prefillApplication(search?.profile ?? null)}
           hasResume={search?.hasResume ?? false}
           resumeProfile={resumeProfile}
+          inbox={account?.address ?? null}
           autoApply={
             <>
               <AutoApplySettings initial={applySettings} ready={applyBlocker} />

@@ -23,7 +23,7 @@ export interface AgentStatus {
   /** The self-check that will resume sending: what it found last. Set while `haltedReason` is. */
   halt: HaltView | null;
   recent: { company: string; title: string }[];
-  upNext: { jobKey: string; title: string; company: string; verdict: string }[];
+  upNext: { jobKey: string; title: string; company: string; url: string; verdict: string }[];
   questionsWaiting: number;
   /** Applications on hold until the user answers, one per job. */
   waiting: WaitingJob[];
