@@ -3,6 +3,7 @@ import type { ApplicationProfile } from "@/lib/profile/application-profile";
 import type { FormQuestion } from "@/lib/answers/rules";
 import { decodeEntities } from "@/lib/core/text";
 import { pause, waitForOutcome, watchSolver } from "./captcha";
+import { captchaServiceReady, hcaptchaAnswer } from "./captcha-service";
 import { fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
 
 export function leverIds(jobKey: string): { board: string; id: string } | null {
@@ -213,6 +214,21 @@ async function fillLever(page: Page, jobKey: string, ctx: FillContext): Promise<
   if (!ctx.submit) return report.dryRun(submit);
 
   await report.captureForm();
+  if (captchaServiceReady()) {
+    // Lever's page sends the form straight away when its captcha field already holds an answer,
+    // and only starts its own captcha, which always shows this browser a picture test, when the field is empty.
+    const siteKey = await page.locator("#h-captcha[data-sitekey], [data-sitekey]").first().getAttribute("data-sitekey").catch(() => null);
+    const answer = siteKey ? await hcaptchaAnswer(page.url(), siteKey) : { problem: "the form shows no captcha key" };
+    if ("problem" in answer) {
+      console.error("lever captcha:", jobKey, answer.problem);
+      return done("failed", "Lever's captcha couldn't be cleared this time. LeoPad will try again.", true);
+    }
+    const placed = await page.locator("#hcaptchaResponseInput").evaluate((el, token) => {
+      (el as HTMLInputElement).value = token;
+      return (el as HTMLInputElement).value === token;
+    }, answer.token).catch(() => false);
+    if (!placed) return done("failed", "Lever's form has changed and LeoPad couldn't give it the captcha answer. LeoPad will try again.", true);
+  }
   await pause(page, 1000, 2000);
   await submit.click();
   const outcome = await waitForOutcome(page, solver, {

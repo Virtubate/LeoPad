@@ -2,8 +2,31 @@ import { describe, expect, it } from "vitest";
 import { similarSaved } from "@/lib/answers/rules";
 import { activeFilterCount, topCompanies, jobLevel, jobWorkplace, NO_FILTERS, passesFilters, postedAgo, readFilters, readJobsView, DEFAULT_JOBS_VIEW, topPlaces } from "@/lib/jobs/filters";
 import { companyDomain } from "@/lib/jobs/logos";
+import { startsWord, suggest } from "@/lib/core/words";
 
 const job = { title: "Product Analyst", company: "Acme", postedAt: "2026-12-10T12:00:00.000Z", locations: ["San Diego, CA"], remote: false, years: 3, pay: { min: 110000, max: 140000 }, sponsorship: "unknown" };
+
+describe("suggest", () => {
+  const places = ["New York", "San Francisco", "Kansas City", "South San Francisco", "San Diego", "Santa Monica"];
+
+  it("narrows the options to the ones a typed word begins", () => {
+    expect(suggest(places, "San")).toEqual(["San Francisco", "San Diego", "Santa Monica", "South San Francisco"]);
+    expect(suggest(places, "san d")).toEqual(["San Diego"]);
+    expect(suggest(places, "")).toEqual(places);
+    expect(suggest(places, "", ["new york"], 2)).toEqual(["San Francisco", "Kansas City"]);
+    expect(suggest(places, "san", ["San Diego"], 2)).toEqual(["San Francisco", "Santa Monica"]);
+    expect(suggest(["C++ Developer"], "c++")).toEqual(["C++ Developer"]);
+  });
+
+  it("matches the Where filter by the start of a word", () => {
+    expect(startsWord("Kansas City, MO", "san")).toBe(false);
+    expect(startsWord("Remote | South San Francisco, CA", "san")).toBe(true);
+    expect(passesFilters({ ...job, locations: ["Kansas City, MO"] }, { ...NO_FILTERS, where: ["San"] })).toBe(false);
+    expect(passesFilters(job, { ...NO_FILTERS, where: ["San"] })).toBe(true);
+    expect(passesFilters(job, { ...NO_FILTERS, where: ["CA"] })).toBe(true);
+    expect(passesFilters({ ...job, locations: ["Chicago, IL"] }, { ...NO_FILTERS, where: ["CA"] })).toBe(false);
+  });
+});
 
 describe("jobLevel", () => {
   it("reads seniority from the title", () => {
@@ -71,6 +94,8 @@ describe("passesFilters", () => {
 describe("topPlaces", () => {
   it("counts cities once per job", () => {
     expect(topPlaces([{ locations: ["San Francisco, CA", "San Francisco Office"] }, { locations: ["San Francisco, CA"] }, { locations: ["Austin, TX"] }])).toEqual(["San Francisco", "Austin"]);
+    // What is left after "Remote" is taken out isn't offered with its dash.
+    expect(topPlaces([{ locations: ["Remote - USA"] }, { locations: ["Remote - San Francisco"] }, { locations: ["USA"] }])).toEqual(["USA", "San Francisco"]);
   });
 });
 

@@ -94,6 +94,8 @@ Before LeoPad applies for anyone, they fill in onboarding (or `/settings`): cont
 
 Onboarding asks for the AI's permission on its first step, with the resume, so the AI can read the resume straight away. The screen then polls `GET /api/resume/read` and fills the steps still ahead (current job, years, education, home city) with `fillFromReading`; what the person typed is never replaced. The header's "City, ST ZIP" is read without AI (`contactFromResume`). One optional step connects the application inbox, which Greenhouse's emailed security codes need.
 
+Place and company boxes suggest as you type (`core/words.ts`: `suggest`, by the start of a word), and the Where filter matches the same way.
+
 The Jobs page filters live in `jobs/filters.ts` (`JobFilters`, `passesFilters`) and are remembered in a cookie. `AllFilters.tsx` is the side panel holding every filter; its changes are a draft, counted live, and apply when "Show N jobs" is pressed.
 
 `answers/engine.ts` answers every question of every form, both before a browser opens and while the page is being filled, so a question gets the same answer either way. It tries, in order:
@@ -182,5 +184,6 @@ Pipeline testing is done as the made-up test user (`scripts/seed-test-user.mjs` 
   - Greenhouse: no challenge seen.
   - Ashby: each employer sets a strictness. The strict ones (reCAPTCHA action `job_apply_low`) challenged about 6 in 7 data-center browsers and 4 in 10 residential ones, decided anew per browser; mouse movement, typed input and saved Google cookies changed nothing. Four residential tries get most applications through.
   - Lever (hCaptcha): challenged 9 of 9 browsers at four employers, residential or not. Lever is therefore paused (`PAUSED_SOURCES`): its form adapter stays and `npm run test:forms` still fills Lever forms, but the queue leaves Lever jobs out and the Backlog lists the good fits for the user to send.
+  - Lever trial (`TRIAL_SOURCES`): with `YESCAPTCHA_API_KEY` set, `forms/captcha-service.ts` asks YesCaptcha for an hCaptcha answer right before Submit and `lever.ts` puts it in the form's `#hcaptchaResponseInput`. Lever's own script then sends the form at once and never starts its captcha (checked on a live form with every sending request blocked: the form left for Lever carrying the answer, and no captcha request was made). Whether Lever accepts an answer made elsewhere is only shown by a real application, so for now a Lever job is sent only when a person presses "Apply now" (`sendAdapter`); the queue still uses `FORM_SOURCES`. After a confirmed application, move `lever` to `FORM_SOURCES` and drop the trial.
 - Forms that require an upload other than a resume or cover letter (a portfolio file, a transcript) are skipped.
 - Portals that need per-employer accounts (Workday, iCIMS, Taleo) aren't supported yet.

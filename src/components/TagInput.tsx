@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { X } from "lucide-react";
+import { suggest } from "@/lib/core/words";
 
 export function TagInput({
   id,
@@ -9,12 +10,18 @@ export function TagInput({
   onChange,
   placeholder,
   suggestions = [],
+  maxSuggestions = 40,
+  whenTyping = false,
 }: {
   id: string;
   value: string[];
   onChange: (next: string[]) => void;
   placeholder?: string;
+  /** Offered under the box, narrowed to the ones matching what is being typed. */
   suggestions?: string[];
+  maxSuggestions?: number;
+  /** Offer suggestions only once something has been typed. */
+  whenTyping?: boolean;
 }) {
   const [draft, setDraft] = useState("");
   const lower = new Set(value.map((v) => v.toLowerCase()));
@@ -25,7 +32,7 @@ export function TagInput({
     setDraft("");
   }
 
-  const remaining = suggestions.filter((s) => !lower.has(s.toLowerCase()));
+  const remaining = whenTyping && !draft.trim() ? [] : suggest(suggestions, draft, value, maxSuggestions);
 
   return (
     <div>
@@ -66,7 +73,12 @@ export function TagInput({
             <button
               key={s}
               type="button"
-              onClick={() => onChange([...value, s])}
+              // Keeps the box focused, so what was typed so far isn't added as a tag of its own.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onChange([...value, s]);
+                setDraft("");
+              }}
               className="rounded-md border border-dashed border-slate-300 px-2 py-0.5 text-xs text-slate-600 hover:border-slate-300 hover:text-slate-900"
             >
               + {s}

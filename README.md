@@ -23,6 +23,7 @@ Locally the invite code is `local`, application answers are encrypted with a ran
 - Set `OPENROUTER_API_KEY` for resume tailoring, and optionally `OPENROUTER_MODEL` (default `x-ai/grok-4.7`) and `OPENROUTER_REVIEW_MODEL` for the title screen and fit reviews (default `anthropic/claude-haiku-5.5`).
 - Optionally set `GEOAPIFY_API_KEY` for address autocomplete in onboarding and Settings (free tier: 3,000 lookups a day).
 - Set `BROWSERBASE_API_KEY` for auto-apply; LeoPad fills forms in a Browserbase cloud browser. Locally it uses Playwright's Chromium instead (`npx playwright-core install chromium`).
+- Optionally set `YESCAPTCHA_API_KEY` to try Lever applications: YesCaptcha answers the captcha that Lever shows every automated browser (see "Lever trial" in `docs/architecture.md`).
 - Set `CRON_SECRET` and have a scheduler (for example cron-job.org) make two calls with `Authorization: Bearer <CRON_SECRET>`:
   - `POST /api/cron/run?task=discover` every 30 minutes: refreshes stale company boards, re-ranks matches and reviews new top matches for every user with auto-apply on, so nobody has to open the dashboard.
   - `POST /api/cron/run` every 10 to 15 minutes: checks every connected inbox, emails each job's new unanswered form questions to the user in one email, and sends one application (moving on to the next job when one can't be sent).

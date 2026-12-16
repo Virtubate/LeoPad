@@ -36,7 +36,7 @@ vi.mock("@/lib/apply/browser", () => ({
 }));
 vi.mock("@/lib/apply/forms/places", () => ({ coverLetterPlaceOnSite: async () => fake.sitePlace }));
 vi.mock("@/lib/apply/forms", () => ({
-  formAdapter: () => ({
+  sendAdapter: () => ({
     questions: async () => ({ questions: [] }),
     fill: async (_page: unknown, _jobKey: string, ctx: FillContext) => {
       fake.formFilled++;

@@ -4,7 +4,8 @@ import { queueDay, retryAt } from "./top";
 import { upNext } from "./queue";
 import { sql } from "@/lib/core/db";
 import { fitStatus } from "@/lib/matching/fits";
-import { formSource, PAUSED_SOURCES } from "./form-sources";
+import { formSource, PAUSED_SOURCES, TRIAL_REASON } from "./form-sources";
+import { trialSources } from "./forms";
 
 export interface BacklogItem {
   jobKey: string;
@@ -94,12 +95,13 @@ export async function getBacklog(userId: string): Promise<Backlog> {
   const inQueue = new Set(queued.map((q) => q.jobKey));
   const waiting: BacklogItem[] = [];
   const manual: BacklogItem[] = [];
+  const trial = trialSources();
   const onHold: BacklogItem[] = [];
   for (const r of rows) {
     if (inQueue.has(r.job_key)) continue;
     const at = r.last_at ? new Date(r.last_at) : null;
     if (!formSource(r.job_key)) {
-      manual.push(item(r, { reason: PAUSED_SOURCES[r.source] ?? `LeoPad can't fill ${SITE[r.source] ?? r.source} forms yet.` }));
+      manual.push(item(r, { reason: (trial.includes(r.source) ? TRIAL_REASON : PAUSED_SOURCES[r.source]) ?? `LeoPad can't fill ${SITE[r.source] ?? r.source} forms yet.` }));
     } else if (r.last_status === "failed" && r.failures >= 2 && /yourself/i.test(r.last_reason ?? "")) {
       // Blocked more than once: quicker for the user to send than to wait for the next try.
       manual.push(item(r, { reason: r.last_reason }));

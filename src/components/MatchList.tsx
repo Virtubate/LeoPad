@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { TOP_COUNT } from "@/lib/apply/top";
 import { postJson, safeUrl } from "@/lib/core/client";
 import { formSource } from "@/lib/apply/form-sources";
+import { suggest } from "@/lib/core/words";
 import { activeFilterCount, JOBS_VIEW_COOKIE, LEVELS, NO_FILTERS, passesFilters, postedAgo, topCompanies, topPlaces, WORKPLACES, type JobFilters, type SavedJobsView } from "@/lib/jobs/filters";
 import type { MatchView } from "@/lib/matching/matches";
 import { Bookmark, BookmarkCheck, Check, ExternalLink, FileText, MapPin, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
@@ -130,13 +131,15 @@ function Details({ m, status, onClose, onStatus }: { m: MatchView; status: strin
   );
 }
 
-export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply, onlyCompanies, skipCompanies, savedView }: {
+export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply, onlyCompanies, skipCompanies, trialSources, savedView }: {
   matches: MatchView[];
   needsSponsorship: boolean;
   minVerdict: string;
   canAutoApply: boolean;
   onlyCompanies: string[];
   skipCompanies: string[];
+  /** Paused boards a person can still send to with "Apply now" (see TRIAL_SOURCES). */
+  trialSources: string[];
   savedView: SavedJobsView;
 }) {
   const router = useRouter();
@@ -261,7 +264,7 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply,
             <div className="w-64">
               <input
                 className="input mb-1.5 py-1.5 text-sm"
-                placeholder="Type a city or state, then Enter"
+                placeholder="Start typing a city or state"
                 value={placeQuery}
                 onChange={(e) => setPlaceQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -272,7 +275,7 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply,
                 }}
               />
               <div className="max-h-72 overflow-y-auto">
-                {[...new Set([...filters.where, ...places])].map((p) => (
+                {[...(placeQuery.trim() ? [] : filters.where), ...suggest(places, placeQuery, placeQuery.trim() ? [] : filters.where)].map((p) => (
                   <MenuOption key={p} selected={filters.where.includes(p)} onClick={() => setFilter("where", toggle(filters.where, p))}>{p}</MenuOption>
                 ))}
               </div>
@@ -425,7 +428,7 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply,
                     <button className="btn-secondary px-3 py-1.5" onClick={() => setStatus(m, status === "skipped" ? "remove" : "skipped")}>
                       {status === "skipped" ? "Undo" : "Pass"}
                     </button>
-                    {fillable(m) && canAutoApply ? (
+                    {(fillable(m) || trialSources.includes(m.key.split(":")[0])) && canAutoApply ? (
                       <button className="btn-primary px-3 py-1.5" disabled={applying[m.key]} onClick={() => applyNow(m)}>
                         {applying[m.key] ? "Applying…" : "Apply now"}
                       </button>

@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/core/auth";
 import { getApplySettings } from "@/lib/apply/settings";
 import { JOBS_VIEW_COOKIE, readJobsView } from "@/lib/jobs/filters";
 import { browserAvailable } from "@/lib/apply/browser";
+import { trialSources } from "@/lib/apply/forms";
 import { sql } from "@/lib/core/db";
 import { BACKLOG_DAYS, fitStatus, reviewSummary } from "@/lib/matching/fits";
 import { jobsStatus } from "@/lib/jobs/refresh";
@@ -36,6 +37,7 @@ export default async function Dashboard() {
   ]);
   const summary = await reviewSummary(user.id, settings.minVerdict);
   const canAutoApply = Boolean(answers?.complete) && browserAvailable();
+  const trial = trialSources();
 
   return (
     <div className="space-y-5">
@@ -68,7 +70,10 @@ export default async function Dashboard() {
           {fits.backlogFull &&
             `AI reviews are paused: ${summary.queued} fits already wait, more than ${BACKLOG_DAYS} days at your daily limit. `}
           {!fits.backlogFull && fits.remaining > 0 && `${fits.remaining} matches are still to be read. `}
-          {summary.manual > 0 && `${summary.manual} good fits are on Lever, where a captcha stops LeoPad; send those with their Apply button.`}
+          {summary.manual > 0 &&
+            (trial.includes("lever")
+              ? `${summary.manual} good fits are on Lever. LeoPad is trying a new way past its captcha: send one with its Apply now button.`
+              : `${summary.manual} good fits are on Lever, where a captcha stops LeoPad; send those with their Apply button.`)}
         </p>
       )}
       {!settings.enabled && fits.consented && (
@@ -89,6 +94,7 @@ export default async function Dashboard() {
           canAutoApply={canAutoApply}
           onlyCompanies={settings.onlyCompanies}
           skipCompanies={settings.skipCompanies}
+          trialSources={trial}
           savedView={readJobsView((await cookies()).get(JOBS_VIEW_COOKIE)?.value)}
         />
       ) : (

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_APPLICATION_PROFILE } from "@/lib/profile/application-profile";
 import { conflictReason, workModeOf } from "@/lib/apply/rules";
 import { greenhouseIds } from "@/lib/apply/forms/greenhouse";
@@ -6,6 +6,8 @@ import { ashbyIds } from "@/lib/apply/forms/ashby";
 import { cardQuestions } from "@/lib/apply/forms/lever";
 import { queueDay, retryAt, validTimeZone } from "@/lib/apply/top";
 import { formSource } from "@/lib/apply/form-sources";
+import { fillAdapter, formAdapter, sendAdapter, trialSources } from "@/lib/apply/forms";
+import { hcaptchaAnswer } from "@/lib/apply/forms/captcha-service";
 import { isLive } from "@/lib/core/live";
 import { classifyEmail, extractCode, matchApplication } from "@/lib/inbox/classify";
 import { extractPdfText } from "@/lib/profile/resume";
@@ -87,12 +89,70 @@ describe("auto-apply helpers", () => {
   });
 });
 
+describe("hcaptchaAnswer", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /** A stand-in for the captcha service that gives each call the next reply in the list. */
+  function service(replies: Record<string, unknown>[]) {
+    const calls: { path: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
+      calls.push({ path: new URL(url).pathname, body: JSON.parse(init.body) });
+      return { json: async () => replies[Math.min(calls.length - 1, replies.length - 1)] };
+    });
+    return calls;
+  }
+
+  it("asks nothing of the service without a key", async () => {
+    vi.stubEnv("YESCAPTCHA_API_KEY", "");
+    const calls = service([]);
+    expect(await hcaptchaAnswer("https://jobs.lever.co/acme/1/apply", "site-key")).toEqual({ problem: "no captcha service key" });
+    expect(calls).toEqual([]);
+  });
+
+  it("creates a task and waits for its answer", async () => {
+    vi.stubEnv("YESCAPTCHA_API_KEY", "test-key");
+    vi.useFakeTimers();
+    const calls = service([{ errorId: 0, taskId: "t1" }, { errorId: 0, status: "processing" }, { errorId: 0, status: "ready", solution: { gRecaptchaResponse: "the-answer" } }]);
+    const answer = hcaptchaAnswer("https://jobs.lever.co/acme/1/apply", "site-key");
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(await answer).toEqual({ token: "the-answer" });
+    expect(calls.map((c) => c.path)).toEqual(["/createTask", "/getTaskResult", "/getTaskResult"]);
+    expect(calls[0].body).toMatchObject({ clientKey: "test-key", task: { websiteURL: "https://jobs.lever.co/acme/1/apply", websiteKey: "site-key" } });
+    expect(calls[1].body).toMatchObject({ taskId: "t1" });
+  });
+
+  it("reports why there is no answer", async () => {
+    vi.stubEnv("YESCAPTCHA_API_KEY", "test-key");
+    service([{ errorId: 1, errorCode: "ERROR_ZERO_BALANCE" }]);
+    expect(await hcaptchaAnswer("https://x.test", "k")).toEqual({ problem: "the service refused the request (ERROR_ZERO_BALANCE)" });
+    vi.useFakeTimers();
+    service([{ errorId: 0, taskId: "t1" }, { errorId: 0, status: "processing" }]);
+    const slow = hcaptchaAnswer("https://x.test", "k", 10_000);
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(await slow).toEqual({ problem: "the service took too long" });
+    vi.stubGlobal("fetch", async () => { throw new TypeError("offline"); });
+    expect(await hcaptchaAnswer("https://x.test", "k")).toEqual({ problem: "the service couldn't be reached (TypeError)" });
+  });
+});
+
 describe("form sources", () => {
   it("knows which job boards LeoPad can fill", () => {
     expect(formSource("greenhouse:stripe:123")).toBe("greenhouse");
     expect(formSource("ashby:lambda:c0116ab6")).toBe("ashby");
     // Lever is paused: its captcha stops every automated browser.
     expect(formSource("lever:veeva:593dd7a0")).toBeNull();
+    // With a captcha service key, a person can send a Lever job with "Apply now"; the queue still leaves Lever out.
+    expect(sendAdapter("lever:veeva:593dd7a0")).toBeNull();
+    vi.stubEnv("YESCAPTCHA_API_KEY", "test-key");
+    expect(trialSources()).toEqual(["lever"]);
+    expect(sendAdapter("lever:veeva:593dd7a0")).toBe(fillAdapter("lever:veeva:593dd7a0"));
+    expect(sendAdapter("workday:acme:1")).toBeNull();
+    expect(formAdapter("lever:veeva:593dd7a0")).toBeNull();
+    vi.unstubAllEnvs();
     expect(formSource("workday:acme:1")).toBeNull();
     expect(formSource("ashby:lambda")).toBeNull();
     expect(ashbyIds("ashby:lambda:c0116ab6")).toEqual({ board: "lambda", id: "c0116ab6" });

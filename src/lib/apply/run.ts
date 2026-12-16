@@ -20,7 +20,7 @@ import { auditSubmission, recordProblems } from "./audit";
 import { packageProblems } from "./checklist";
 import { documentsFor } from "./documents";
 import { getApplySettings } from "./settings";
-import { formAdapter } from "@/lib/apply/forms";
+import { sendAdapter } from "@/lib/apply/forms";
 import { coverLetterPlaceOnSite } from "@/lib/apply/forms/places";
 import { PAUSED_SOURCES } from "./form-sources";
 import { conflictReason } from "./rules";
@@ -68,7 +68,7 @@ export async function applyToJob(
   /** Something about the user stops every job, so nothing is held against this one. */
   const blocked = (reason: string): AttemptResult => ({ id: null, status: "skipped", reason, blocked: true });
 
-  const adapter = formAdapter(jobKey);
+  const adapter = sendAdapter(jobKey);
   if (mode === "submit" && !isLive()) return blocked(NOT_LIVE);
   if (mode === "submit") {
     const { haltedReason } = await getApplySettings(userId);

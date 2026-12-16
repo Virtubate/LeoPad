@@ -1,3 +1,5 @@
+import { startsWord } from "@/lib/core/words";
+
 export const LEVELS = ["Intern", "Entry level", "Mid level", "Senior", "Lead / Staff", "Manager"] as const;
 export type Level = (typeof LEVELS)[number];
 
@@ -134,8 +136,9 @@ export function passesFilters(job: Filterable, f: JobFilters, now = Date.now()):
   if (listed(f.hideCompanies)) return false;
   if (f.postedWithin !== null && !(job.postedAt && now - new Date(job.postedAt).getTime() <= f.postedWithin * 86_400_000)) return false;
   if (f.where.length) {
-    const text = job.locations.join(" ").toLowerCase();
-    if (!f.where.some((w) => text.includes(w.toLowerCase()))) return false;
+    // By the start of a word, so "San" finds San Diego and San Francisco but not Kansas.
+    const text = job.locations.join(" | ");
+    if (!f.where.some((w) => startsWord(text, w))) return false;
   }
   if (f.levels.length && !f.levels.includes(jobLevel(job.title))) return false;
   if (f.maxYears !== null && (job.years === null ? f.yearsStated : job.years > f.maxYears)) return false;
@@ -154,19 +157,19 @@ export function activeFilterCount(f: JobFilters): number {
 }
 
 /** The companies with the most jobs, for the Company filter. */
-export function topCompanies(jobs: { company: string }[], limit = 12): string[] {
+export function topCompanies(jobs: { company: string }[], limit = 400): string[] {
   const counts = new Map<string, number>();
   for (const j of jobs) counts.set(j.company, (counts.get(j.company) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([c]) => c);
 }
 
-/** The most common cities or states among the jobs, for the Where menu. */
-export function topPlaces(jobs: { locations: string[] }[], limit = 12): string[] {
+/** The cities or states among the jobs, most common first, for the Where menu. */
+export function topPlaces(jobs: { locations: string[] }[], limit = 400): string[] {
   const counts = new Map<string, number>();
   for (const j of jobs) {
     const seen = new Set<string>();
     for (const loc of j.locations) {
-      const city = loc.split(/[,;(]/)[0].replace(/\b(office|hq|hybrid|remote)\b/gi, "").replace(/^[A-Z]{2}-[A-Z]{2}-/, "").trim();
+      const city = loc.split(/[,;(]/)[0].replace(/\b(office|hq|hybrid|remote)\b/gi, "").replace(/^[A-Z]{2}-[A-Z]{2}-/, "").replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9.)]+$/g, "");
       if (city.length > 1 && !seen.has(city)) {
         seen.add(city);
         counts.set(city, (counts.get(city) ?? 0) + 1);

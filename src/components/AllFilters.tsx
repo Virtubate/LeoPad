@@ -73,8 +73,8 @@ export function AllFilters({ filters, fit, places, companies, count, onApply, on
       id: "location", label: "Location", words: "where city state place", value: short(f.where),
       body: (
         <>
-          <TagInput id="filter-where" value={f.where} placeholder="City or state, then Enter" suggestions={places} onChange={(v) => set("where", v)} />
-          <p className="hint">Shows jobs in any of these places.</p>
+          <TagInput id="filter-where" value={f.where} placeholder="Start typing a city or state" suggestions={places} maxSuggestions={12} onChange={(v) => set("where", v)} />
+          <p className="hint">Pick a place below, or press Enter to use what you typed. Shows jobs in any of these places.</p>
         </>
       ),
     },
@@ -144,11 +144,11 @@ export function AllFilters({ filters, fit, places, companies, count, onApply, on
         <div className="space-y-4">
           <div>
             <label className="label" htmlFor="filter-company">Only these companies</label>
-            <TagInput id="filter-company" value={f.companies} placeholder="Company name, then Enter" suggestions={companies} onChange={(v) => set("companies", v)} />
+            <TagInput id="filter-company" value={f.companies} placeholder="Start typing a company" suggestions={companies} maxSuggestions={12} onChange={(v) => set("companies", v)} />
           </div>
           <div>
             <label className="label" htmlFor="filter-company-hide">Hide these companies</label>
-            <TagInput id="filter-company-hide" value={f.hideCompanies} placeholder="Company name, then Enter" onChange={(v) => set("hideCompanies", v)} />
+            <TagInput id="filter-company-hide" value={f.hideCompanies} placeholder="Start typing a company" suggestions={companies} maxSuggestions={12} whenTyping onChange={(v) => set("hideCompanies", v)} />
             <p className="hint">This only changes what you see here. What auto-apply may send to is set in Settings, Job preferences.</p>
           </div>
         </div>
