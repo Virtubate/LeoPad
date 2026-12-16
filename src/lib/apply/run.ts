@@ -24,7 +24,8 @@ import { sendAdapter } from "@/lib/apply/forms";
 import { coverLetterPlaceOnSite } from "@/lib/apply/forms/places";
 import { PAUSED_SOURCES } from "./form-sources";
 import { conflictReason } from "./rules";
-import type { FillResult } from "@/lib/apply/forms/types";
+import { EMPLOYER_LIMIT, type FillResult } from "@/lib/apply/forms/types";
+import { HOLD } from "./top";
 
 /** A browser error in one line: what failed and, when Playwright says so, what it was waiting for. */
 function browserError(e: unknown): string {
@@ -101,6 +102,15 @@ export async function applyToJob(
     if (mode === "submit" && duplicate) return skip("You already applied to this role under another posting.");
     const conflict = conflictReason(job, profile, search?.needsSponsorship ?? false);
     if (conflict) return skip(conflict);
+    // An employer's cap on applications lasts weeks, so its other jobs aren't opened in the meantime.
+    // Only a refusal the employer itself gave counts (it has a browser session), not the skips that followed it.
+    const [capped] = mode === "submit" ? await sql<{ reason: string }>(
+      `select t.reason from apply_attempts t join jobs j on j.key = t.job_key
+       where t.user_id = $1 and lower(j.company) = lower($2) and t.mode = 'submit' and t.status = 'skipped' and t.browser_session is not null
+         and left(t.reason, $3) = $4 and t.created_at > now() - make_interval(days => $5) order by t.created_at desc limit 1`,
+      [userId, job.company, EMPLOYER_LIMIT.length, EMPLOYER_LIMIT, HOLD.employerLimitDays],
+    ) : [];
+    if (capped) return skip(capped.reason);
 
     const form = await adapter.questions(jobKey);
     if ("error" in form) return skip(form.error);
@@ -208,8 +218,10 @@ export async function applyToJob(
       await sql("delete from application_questions where user_id = $1 and first_job_key = $2 and answer is null", [userId, jobKey]);
     }
     const sent = (label: string) => result.answers.some((a) => a.label === label);
+    // An employer's cap isn't a fault to try again soon: the job is set aside like any other that can't be applied to.
+    const status = result.employerLimit ? "skipped" : result.status;
     const id = await saveAttempt(userId, jobKey, mode, {
-      status: result.status,
+      status,
       reason: result.reason,
       answers: result.answers.map((a) => (engine.writtenByAi(a.label) ? { ...a, label: `${a.label} (written by AI)` } : a)),
       screenshot: result.screenshot,
@@ -227,7 +239,7 @@ export async function applyToJob(
       mode === "submit" && result.status === "submitted" ? await auditSubmission(userId, jobKey, id, expected)
       : result.status === "dry_run" ? (await recordProblems(userId, id, expected)).problems
       : undefined;
-    return { id, status: result.status, reason: result.reason, usedBrowser: true, ...(audit && { audit }) };
+    return { id, status, reason: result.reason, usedBrowser: true, ...(audit && { audit }) };
   } finally {
     await releaseLock(`apply:${userId}`);
   }

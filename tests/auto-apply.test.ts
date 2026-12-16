@@ -287,6 +287,12 @@ describe("retryAt", () => {
     expect(hoursLater(retryAt("failed", at, 5))).toBe(72);
   });
 
+  it("comes back in an hour after a captcha, which is decided anew for every browser", () => {
+    expect(hoursLater(retryAt("failed", at, 1, "Tried 3 times. Ashby showed a picture captcha the automated browser couldn't pass."))).toBe(1);
+    expect(hoursLater(retryAt("failed", at, 1, "Greenhouse didn't confirm the application."))).toBe(6);
+    expect(hoursLater(retryAt("failed", at, 2, "Tried 3 times. Ashby showed a picture captcha the automated browser couldn't pass."))).toBe(72);
+  });
+
   it("leaves a skipped job alone for a week", () => {
     expect(hoursLater(retryAt("skipped", at, 0))).toBe(168);
   });

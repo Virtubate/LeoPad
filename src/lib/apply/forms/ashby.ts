@@ -3,7 +3,7 @@ import type { ApplicationProfile } from "@/lib/profile/application-profile";
 import type { FormQuestion } from "@/lib/answers/rules";
 import { isCoverLetterPlace } from "@/lib/apply/checklist";
 import { pause, recaptchaRescue, RESCUED, waitForOutcome, watchSolver } from "./captcha";
-import { fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
+import { EMPLOYER_LIMIT, fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
 
 export function ashbyIds(jobKey: string): { board: string; id: string } | null {
   const [source, board, id] = jobKey.split(":");
@@ -98,6 +98,17 @@ const CONFIRMED = /thank(s| you) for applying|application (was |has been )?(succ
 const REJECTED = /flagged as (possible )?spam|couldn.?t submit|could not (be )?submit/i;
 /** What Ashby says when it turned the form down over its captcha, and so took nothing. */
 const CAPTCHA_REFUSED = /verifying this submission with CAPTCHA|flagged as (possible )?spam/i;
+/** What an employer's cap on applications reads like ("You have reached your application limit … we limit applications to …"). */
+const LIMIT = /application limit|limit(s|ed)? applications/i;
+
+/** Ashby's own words for why it didn't take the form, without the heading. Empty when the page doesn't say. */
+async function refusal(page: Page): Promise<string> {
+  const box = page.locator(".ashby-application-form-failure-container").first();
+  // Without the container's class, the box around the heading holds the same words.
+  const text = (await box.innerText({ timeout: 3000 }).catch(() => ""))
+    || (await page.getByText(REJECTED).first().locator("xpath=..").innerText({ timeout: 3000 }).catch(() => ""));
+  return text.replace(/we couldn.?t submit your application/i, "").replace(/\s+/g, " ").trim().slice(0, 300);
+}
 
 async function pickOption(page: Page, input: Locator, typed: string, prefer: (option: string) => boolean): Promise<string | null> {
   await input.click();
@@ -203,12 +214,18 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
   if (outcome === "confirmed" || outcome === "success") {
     return done("submitted", rescue?.used() ? `Ashby confirmed the application. ${RESCUED}` : "Ashby confirmed the application.");
   }
-  // Ashby said it turned the form down over the captcha, so nothing was sent and a fresh browser may try again.
-  if (outcome === "rejected" && rescue?.used() && (await page.getByText(CAPTCHA_REFUSED).first().isVisible().catch(() => false))) {
-    return done("failed", "Ashby didn't accept the captcha service's answer to its picture test. LeoPad will try again.", true);
-  }
   if (outcome === "captcha") return done("failed", "Ashby showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.", true);
-  if (outcome === "rejected") return done("failed", "Ashby didn't accept the submission from the automated browser. Apply to this one yourself.");
+  if (outcome === "rejected") {
+    const said = await refusal(page);
+    if (LIMIT.test(said)) return { ...(await done("failed", `${EMPLOYER_LIMIT} Ashby showed: "${said}"`)), employerLimit: true };
+    // Ashby said it turned the form down over the captcha, so nothing was sent and a fresh browser may try again.
+    if (CAPTCHA_REFUSED.test(said)) {
+      return done("failed", rescue?.used()
+        ? "Ashby didn't accept the captcha service's answer to its picture test. LeoPad will try again."
+        : "Ashby turned the form down over its captcha check without showing a picture test. LeoPad will try again.", true);
+    }
+    return done("failed", said ? `Ashby didn't take the application. It said: "${said}" Apply to this one yourself.` : "Ashby didn't accept the submission from the automated browser. Apply to this one yourself.");
+  }
   return report.unconfirmed("Ashby", '[aria-invalid="true"], [class*="_error_"]');
 }
 

@@ -110,7 +110,7 @@ export async function getBacklog(userId: string): Promise<Backlog> {
     } else if (r.last_status === "needs_answers" && at && at > new Date(r.answers_at)) {
       waiting.push(item(r, { reason: r.last_reason }));
     } else if ((r.last_status === "failed" || r.last_status === "skipped") && at) {
-      onHold.push(item(r, { reason: r.last_reason, retryAt: retryAt(r.last_status, at, r.failures).toISOString() }));
+      onHold.push(item(r, { reason: r.last_reason, retryAt: retryAt(r.last_status, at, r.failures, r.last_reason).toISOString() }));
     } else {
       onHold.push(item(r, { reason: "Waiting for the next run." }));
     }

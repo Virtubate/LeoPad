@@ -18,9 +18,14 @@ export interface FillResult {
   formScreenshot?: Buffer | null;
   /** A captcha challenge stopped the submission, so the form was never sent. */
   captcha?: boolean;
+  /** The employer turned the application down because this person has reached its cap on applications. `reason` starts with `EMPLOYER_LIMIT`. */
+  employerLimit?: boolean;
   /** The form has a place for a cover letter: the form filler saw one, or the site's own description lists one. */
   coverLetterSlot?: boolean;
 }
+
+/** How the reason begins when an employer's cap on applications stopped one. The queue's company hold looks for it. */
+export const EMPLOYER_LIMIT = "This employer limits how many of its jobs one person can apply to, and you've reached that limit.";
 
 /** What a form adapter needs to fill one application. */
 export interface FillContext {

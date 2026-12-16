@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Documents } from "@/lib/apply/documents";
-import { fillReport, type FillContext } from "@/lib/apply/forms/types";
+import { EMPLOYER_LIMIT, fillReport, type FillContext } from "@/lib/apply/forms/types";
 import { sanitizeApplicationProfile } from "@/lib/profile/application-profile";
 
 /**
@@ -15,7 +15,7 @@ const fake = vi.hoisted(() => ({
   /** The package the documents step hands over for a job. */
   docs: (() => null) as (jobKey: string) => unknown,
   /** How the form behaves: whether it loads, has a place for a cover letter, and takes the upload. */
-  form: { loads: true, coverLetterSlot: true, takesCoverLetter: true },
+  form: { loads: true, coverLetterSlot: true, takesCoverLetter: true, capped: false },
   /** What the job board's own description of the form says about a place for a cover letter. */
   sitePlace: null as boolean | null,
   browserOpened: 0,
@@ -44,6 +44,9 @@ vi.mock("@/lib/apply/forms", () => ({
       fake.formFilled++;
       fake.formEmail = ctx.profile.contact.email;
       if (!fake.form.loads) return { status: "failed", reason: "A captcha blocked the form.", answers: [], unanswered: [], screenshot: null };
+      if (fake.form.capped && ctx.submit) {
+        return { status: "failed", reason: `${EMPLOYER_LIMIT} Ashby showed: "You have reached your application limit."`, answers: [], unanswered: [], screenshot: null, employerLimit: true };
+      }
       const answers = [{ label: "Resume", value: ctx.resume.name }];
       if (ctx.coverLetter && fake.form.takesCoverLetter) answers.push({ label: "Cover letter", value: ctx.coverLetter.name });
       return {
@@ -128,7 +131,7 @@ describe("applying with an incomplete package", () => {
     fake.browserOpened = 0;
     fake.formFilled = 0;
     fake.docs = complete;
-    fake.form = { loads: true, coverLetterSlot: true, takesCoverLetter: true };
+    fake.form = { loads: true, coverLetterSlot: true, takesCoverLetter: true, capped: false };
     fake.sitePlace = null;
   });
 
@@ -304,7 +307,7 @@ describe("applying with an incomplete package", () => {
   it("pauses when the job board lists a place for a cover letter that the form filler never saw", async () => {
     release("r6");
     // The form filler reports no place and attaches nothing; the site's own description says there is one.
-    fake.form = { loads: true, coverLetterSlot: false, takesCoverLetter: false };
+    fake.form = { loads: true, coverLetterSlot: false, takesCoverLetter: false, capped: false };
     fake.sitePlace = true;
     expect(await send(jobs[next++])).toMatchObject({ status: "submitted", audit: ["the form had a place for a cover letter and none was attached"] });
     expect(await halted()).not.toBeNull();
@@ -313,6 +316,38 @@ describe("applying with an incomplete package", () => {
     fake.sitePlace = false;
     expect(await send(jobs[next++])).toMatchObject({ status: "submitted", audit: [] });
     expect(await halted()).toBeNull();
+  });
+
+  it("sets a job aside when the employer's cap on applications stops it, and doesn't open that employer's other jobs", async () => {
+    const [first, second, elsewhere] = ["greenhouse:capped:1", "greenhouse:capped:2", "greenhouse:roomy:1"];
+    for (const [key, company, title] of [[first, "Capped Co", "Analyst"], [second, "capped co", "Planner"], [elsewhere, "Roomy Co", "Analyst"]]) {
+      await db.sql(
+        `insert into jobs (key, source, board, company, external_id, title, url, apply_url, location, description)
+         values ($1, 'greenhouse', 'capped', $2, $1, $3, '', '', 'San Diego, CA', '')`,
+        [key, company, title],
+      );
+      const id = randomUUID();
+      await db.sql("insert into tailored_documents (id, user_id, job_key, focus_role, content, model) values ($1, $2, $3, 'Analyst', '{}', 'test')", [id, userId, key]);
+      tailoredIds.set(key, id);
+    }
+    fake.form.capped = true;
+    const stopped = await send(first);
+    expect(stopped).toMatchObject({ status: "skipped", usedBrowser: true });
+    expect(stopped.reason).toContain("reached that limit");
+    expect(await attempts(first)).toEqual([{ status: "skipped", reason: stopped.reason }]);
+    expect(await halted()).toBeNull();
+
+    // The employer's other job is set aside with the same reason, and no browser opens for it, however often it comes up.
+    fake.form.capped = false;
+    fake.browserOpened = 0;
+    for (let i = 0; i < 2; i++) expect(await send(second)).toMatchObject({ status: "skipped", reason: stopped.reason });
+    expect(fake.browserOpened).toBe(0);
+    // Other employers aren't touched.
+    expect((await send(elsewhere)).status).toBe("submitted");
+
+    // The hold ends 30 days after the employer's own refusal; the skips that followed don't extend it.
+    await db.sql("update apply_attempts set created_at = now() - interval '31 days' where user_id = $1 and job_key = $2", [userId, first]);
+    expect((await send(second)).status).toBe("submitted");
   });
 
   it("clears a pause that has no record behind it, since nothing else would", async () => {

@@ -8,14 +8,20 @@ export function queueDay(index: number, dailyLimit: number, roomToday: number): 
 }
 
 /** How long a job stays out of the queue after an attempt that didn't send it. */
-export const HOLD = { firstFailureHours: 6, failedDays: 3, skippedDays: 7 } as const;
+export const HOLD = { firstFailureHours: 6, captchaHours: 1, failedDays: 3, skippedDays: 7, employerLimitDays: 30 } as const;
+
+/** A failure whose saved reason names a captcha. The queue's SQL makes the same test (`ilike '%captcha%'`). */
+const captchaStop = (reason: string | null | undefined) => /captcha/i.test(reason ?? "");
 
 /**
- * When auto-apply tries a job again. A first failure is often passing (a captcha, a slow page), so
- * it gets another try the same day; a job that failed twice within a week waits three days.
+ * When auto-apply tries a job again. A first failure is often passing (a slow page), so it gets
+ * another try the same day. A captcha is decided anew for every browser and stops the form before
+ * it is sent, so that try comes after an hour. A job that failed twice within a week waits three days.
  */
-export function retryAt(status: "failed" | "skipped", at: Date, failures: number): Date {
-  const hours = status === "skipped" ? HOLD.skippedDays * 24 : failures >= 2 ? HOLD.failedDays * 24 : HOLD.firstFailureHours;
+export function retryAt(status: "failed" | "skipped", at: Date, failures: number, reason?: string | null): Date {
+  const hours = status === "skipped" ? HOLD.skippedDays * 24
+    : failures >= 2 ? HOLD.failedDays * 24
+    : captchaStop(reason) ? HOLD.captchaHours : HOLD.firstFailureHours;
   return new Date(at.getTime() + hours * 3_600_000);
 }
 

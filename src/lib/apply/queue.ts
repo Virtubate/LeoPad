@@ -10,7 +10,8 @@ export async function nextJob(userId: string, minVerdict: string): Promise<strin
 
 /**
  * The jobs auto-apply will try next, best fit first. A skipped job waits a week. A failed one
- * comes back after a few hours, and after three days once it has failed twice in a week (`HOLD`).
+ * comes back after a few hours (one hour when a captcha stopped it), and after three days once it
+ * has failed twice in a week (`HOLD`).
  * One held for answers comes back when the user answers a question or edits Settings, and every
  * six hours in case the form changed. Dry runs don't count.
  */
@@ -31,7 +32,7 @@ export async function upNext(
        and (a.status is null or a.status = 'saved')
        and not exists (select 1 from apply_attempts t where t.user_id = f.user_id and t.job_key = f.job_key and t.mode = 'submit'
                        and ((t.status = 'skipped' and t.created_at > now() - make_interval(days => ${HOLD.skippedDays}))
-                         or (t.status = 'failed' and t.created_at > now() - make_interval(hours => ${HOLD.firstFailureHours}))
+                         or (t.status = 'failed' and t.created_at > now() - make_interval(hours => case when t.reason ilike '%captcha%' then ${HOLD.captchaHours} else ${HOLD.firstFailureHours} end))
                          or (t.status = 'failed' and t.created_at > now() - make_interval(days => ${HOLD.failedDays})
                              and (select count(*) from apply_attempts x where x.user_id = t.user_id and x.job_key = t.job_key
                                   and x.mode = 'submit' and x.status = 'failed' and x.created_at > now() - interval '7 days') >= 2)
