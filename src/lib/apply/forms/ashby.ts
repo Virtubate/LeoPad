@@ -2,7 +2,7 @@ import type { Locator, Page } from "playwright-core";
 import type { ApplicationProfile } from "@/lib/profile/application-profile";
 import type { FormQuestion } from "@/lib/answers/rules";
 import { isCoverLetterPlace } from "@/lib/apply/checklist";
-import { pause, waitForOutcome, watchSolver } from "./captcha";
+import { pause, recaptchaRescue, RESCUED, waitForOutcome, watchSolver } from "./captcha";
 import { fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
 
 export function ashbyIds(jobKey: string): { board: string; id: string } | null {
@@ -96,6 +96,8 @@ async function ashbyQuestions(jobKey: string): Promise<{ questions: FormQuestion
 
 const CONFIRMED = /thank(s| you) for applying|application (was |has been )?(successfully )?submitted|we('ve| have) received your application/i;
 const REJECTED = /flagged as (possible )?spam|couldn.?t submit|could not (be )?submit/i;
+/** What Ashby says when it turned the form down over its captcha, and so took nothing. */
+const CAPTCHA_REFUSED = /verifying this submission with CAPTCHA|flagged as (possible )?spam/i;
 
 async function pickOption(page: Page, input: Locator, typed: string, prefer: (option: string) => boolean): Promise<string | null> {
   await input.click();
@@ -190,14 +192,21 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
   if (!ctx.submit) return report.dryRun(submit);
 
   await report.captureForm();
+  const rescue = await recaptchaRescue(page, jobKey);
   await pause(page, 1000, 2000);
   await submit.click();
   const outcome = await waitForOutcome(page, solver, {
     confirmed: (timeout) => page.getByText(CONFIRMED).first().waitFor({ timeout }),
     success: (timeout) => page.locator(".ashby-application-form-success-container").waitFor({ timeout }),
     rejected: (timeout) => page.getByText(REJECTED).first().waitFor({ timeout }),
-  }, 45_000);
-  if (outcome === "confirmed" || outcome === "success") return done("submitted", "Ashby confirmed the application.");
+  }, 45_000, rescue);
+  if (outcome === "confirmed" || outcome === "success") {
+    return done("submitted", rescue?.used() ? `Ashby confirmed the application. ${RESCUED}` : "Ashby confirmed the application.");
+  }
+  // Ashby said it turned the form down over the captcha, so nothing was sent and a fresh browser may try again.
+  if (outcome === "rejected" && rescue?.used() && (await page.getByText(CAPTCHA_REFUSED).first().isVisible().catch(() => false))) {
+    return done("failed", "Ashby didn't accept the captcha service's answer to its picture test. LeoPad will try again.", true);
+  }
   if (outcome === "captcha") return done("failed", "Ashby showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.", true);
   if (outcome === "rejected") return done("failed", "Ashby didn't accept the submission from the automated browser. Apply to this one yourself.");
   return report.unconfirmed("Ashby", '[aria-invalid="true"], [class*="_error_"]');
@@ -207,6 +216,7 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
  * Each employer picks how strict Ashby's reCAPTCHA is. On the strict ones Google showed a picture
  * test to about 6 in 7 data-center browsers and 1 in 2 residential ones, decided anew for every
  * browser, and Browserbase's solver doesn't act on it. So every try uses a residential address,
- * and a blocked try is repeated with a fresh one.
+ * and a blocked try is repeated with a fresh one. With a captcha service key, a picture test is
+ * first handed to the service (`recaptchaRescue`); the retries remain for when that doesn't work.
  */
 export const ashby: FormAdapter = { questions: ashbyQuestions, fill: fillAshby, captcha: { tries: 4, proxyFirst: true } };

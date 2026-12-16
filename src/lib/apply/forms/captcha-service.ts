@@ -28,15 +28,14 @@ async function call(path: string, body: Record<string, unknown>): Promise<Servic
   return (await resp.json()) as ServiceReply;
 }
 
-/**
- * An hCaptcha answer for the page, or the reason there is none. Answers stop working about two
- * minutes after they're made, so ask right before the form is sent.
- */
-export async function hcaptchaAnswer(pageUrl: string, siteKey: string, timeoutMs = 75_000): Promise<{ token: string } | { problem: string }> {
+type Answer = { token: string } | { problem: string };
+
+/** Hands the service one captcha and waits for its answer, or for the reason there is none. */
+async function solve(task: Record<string, unknown>, timeoutMs: number): Promise<Answer> {
   if (!captchaServiceReady()) return { problem: "no captcha service key" };
   const until = Date.now() + timeoutMs;
   try {
-    const made = await call("createTask", { task: { type: "HCaptchaTaskProxylessM1", websiteURL: pageUrl, websiteKey: siteKey, isInvisible: true } });
+    const made = await call("createTask", { task });
     if (made.errorId || !made.taskId) return { problem: `the service refused the request (${made.errorCode ?? "no task"})` };
     while (Date.now() < until) {
       await new Promise((r) => setTimeout(r, POLL_MS));
@@ -49,4 +48,26 @@ export async function hcaptchaAnswer(pageUrl: string, siteKey: string, timeoutMs
   } catch (e) {
     return { problem: `the service couldn't be reached (${e instanceof Error ? e.name : "error"})` };
   }
+}
+
+/**
+ * An hCaptcha answer for the page, or the reason there is none. Answers stop working about two
+ * minutes after they're made, so ask right before the form is sent.
+ */
+export function hcaptchaAnswer(pageUrl: string, siteKey: string, timeoutMs = 75_000): Promise<Answer> {
+  return solve({ type: "HCaptchaTaskProxylessM1", websiteURL: pageUrl, websiteKey: siteKey, isInvisible: true }, timeoutMs);
+}
+
+/**
+ * An answer for Google's invisible reCAPTCHA (the Enterprise kind a page runs on Submit with an
+ * action name), or the reason there is none. Like any such answer it lasts about two minutes.
+ * The service has two routes for this captcha; the second is asked when the first gives nothing.
+ */
+export async function recaptchaAnswer(pageUrl: string, siteKey: string, action: string, timeoutMs = 40_000): Promise<Answer> {
+  const until = Date.now() + timeoutMs;
+  const task = { websiteURL: pageUrl, websiteKey: siteKey, pageAction: action };
+  const first = await solve({ type: "RecaptchaV3EnterpriseTask", ...task }, Math.min(timeoutMs, 25_000));
+  const left = until - Date.now();
+  if ("token" in first || left < 10_000) return first;
+  return solve({ type: "RecaptchaV3EnterpriseTaskM1", ...task }, left);
 }

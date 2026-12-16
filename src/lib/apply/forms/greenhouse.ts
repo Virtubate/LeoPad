@@ -2,7 +2,7 @@ import type { Page } from "playwright-core";
 import { degreeOption, disciplineOption, schoolOption, schoolQueries, type FormQuestion } from "@/lib/answers/rules";
 import { isCoverLetterPlace } from "@/lib/apply/checklist";
 import { decodeEntities } from "@/lib/core/text";
-import { pause, waitForOutcome, watchSolver } from "./captcha";
+import { pause, recaptchaRescue, RESCUED, waitForOutcome, watchSolver } from "./captcha";
 import { fillReport, unsupported, type FillContext, type FillResult, type FormAdapter } from "./types";
 
 interface ApiQuestion {
@@ -322,6 +322,7 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
   if (!ctx.submit) return report.dryRun(submit);
 
   await report.captureForm();
+  const rescue = await recaptchaRescue(page, jobKey);
   await pause(page, 1000, 2000);
   const submittedAt = new Date();
   await submit.click();
@@ -330,8 +331,10 @@ async function fillGreenhouse(page: Page, jobKey: string, ctx: FillContext): Pro
       url: (timeout) => page.waitForURL(/confirmation/i, { timeout }),
       confirmed: (timeout) => page.getByText(CONFIRMED).first().waitFor({ timeout }),
       code: (timeout) => page.getByText(CODE_PROMPT).first().waitFor({ timeout }),
-    }, 45_000);
-    if (outcome === "url" || outcome === "confirmed") return done("submitted", "Greenhouse confirmed the application.");
+    }, 45_000, step === 0 ? rescue : undefined);
+    if (outcome === "url" || outcome === "confirmed") {
+      return done("submitted", rescue?.used() ? `Greenhouse confirmed the application. ${RESCUED}` : "Greenhouse confirmed the application.");
+    }
     if (outcome === "captcha") return done("failed", "Greenhouse showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.", true);
     if (outcome !== "code" || step > 0) break;
     const code = await ctx.getCode(submittedAt);

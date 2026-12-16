@@ -7,7 +7,9 @@ import { cardQuestions } from "@/lib/apply/forms/lever";
 import { queueDay, retryAt, validTimeZone } from "@/lib/apply/top";
 import { formSource } from "@/lib/apply/form-sources";
 import { fillAdapter, formAdapter, sendAdapter, trialSources } from "@/lib/apply/forms";
-import { hcaptchaAnswer } from "@/lib/apply/forms/captcha-service";
+import type { Page } from "playwright-core";
+import { waitForOutcome } from "@/lib/apply/forms/captcha";
+import { hcaptchaAnswer, recaptchaAnswer } from "@/lib/apply/forms/captcha-service";
 import { isLive } from "@/lib/core/live";
 import { classifyEmail, extractCode, matchApplication } from "@/lib/inbox/classify";
 import { extractPdfText } from "@/lib/profile/resume";
@@ -89,7 +91,7 @@ describe("auto-apply helpers", () => {
   });
 });
 
-describe("hcaptchaAnswer", () => {
+describe("the captcha service", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -136,6 +138,86 @@ describe("hcaptchaAnswer", () => {
     expect(await slow).toEqual({ problem: "the service took too long" });
     vi.stubGlobal("fetch", async () => { throw new TypeError("offline"); });
     expect(await hcaptchaAnswer("https://x.test", "k")).toEqual({ problem: "the service couldn't be reached (TypeError)" });
+  });
+
+  it("asks for a reCAPTCHA answer with the action the form named", async () => {
+    vi.stubEnv("YESCAPTCHA_API_KEY", "test-key");
+    vi.useFakeTimers();
+    const calls = service([{ errorId: 0, taskId: "t1" }, { errorId: 0, status: "ready", solution: { gRecaptchaResponse: "the-answer" } }]);
+    const answer = recaptchaAnswer("https://jobs.ashbyhq.com/acme/1/application", "site-key", "job_apply_low");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(await answer).toEqual({ token: "the-answer" });
+    expect(calls[0].body.task).toEqual({
+      type: "RecaptchaV3EnterpriseTask", websiteURL: "https://jobs.ashbyhq.com/acme/1/application", websiteKey: "site-key", pageAction: "job_apply_low",
+    });
+  });
+
+  it("asks the service's second route when the first gives nothing", async () => {
+    vi.stubEnv("YESCAPTCHA_API_KEY", "test-key");
+    vi.useFakeTimers();
+    const calls = service([
+      { errorId: 1, errorCode: "ERROR_TASK_TIMEOUT" },
+      { errorId: 0, taskId: "t2" },
+      { errorId: 0, status: "ready", solution: { gRecaptchaResponse: "second-answer" } },
+    ]);
+    const answer = recaptchaAnswer("https://x.test", "k", "apply_to_job");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(await answer).toEqual({ token: "second-answer" });
+    expect(calls.filter((c) => c.path === "/createTask").map((c) => (c.body.task as { type: string }).type)).toEqual(["RecaptchaV3EnterpriseTask", "RecaptchaV3EnterpriseTaskM1"]);
+  });
+});
+
+describe("waitForOutcome", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** A stand-in page whose clock moves when the code waits, and which shows a picture test while `challenge()` says so. */
+  function fakePage(challenge: () => boolean): Page {
+    const frame = { isVisible: async () => true, boundingBox: async () => ({ x: 0, y: 0, width: 400, height: 580 }) };
+    return {
+      waitForTimeout: async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); },
+      locator: () => ({ all: async () => (challenge() ? [frame] : []) }),
+    } as unknown as Page;
+  }
+  const idle = { solving: () => false };
+  /** An outcome check that passes once `when()` is true. */
+  const once = (when: () => boolean) => () => new Promise<void>((resolve) => {
+    const timer = setInterval(() => { if (when()) { clearInterval(timer); resolve(); } }, 200);
+  });
+  const never = () => new Promise<void>(() => undefined);
+
+  it("returns the outcome when no picture test shows, without calling the service", async () => {
+    vi.useFakeTimers();
+    const run = vi.fn(async () => true);
+    const sent = Date.now() + 3000;
+    expect(await waitForOutcome(fakePage(() => false), idle, { confirmed: once(() => Date.now() > sent) }, 45_000, { run })).toBe("confirmed");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("hands a picture test to the service once, then waits for the form's outcome", async () => {
+    vi.useFakeTimers();
+    let answeredAt = 0;
+    const run = vi.fn(async () => { await vi.advanceTimersByTimeAsync(15_000); answeredAt = Date.now(); return true; });
+    // The picture test stays on the page, as it does when only hidden; it must not count against the form again.
+    const outcome = await waitForOutcome(fakePage(() => true), idle, { confirmed: once(() => answeredAt > 0 && Date.now() > answeredAt + 20_000), rejected: never }, 45_000, { run });
+    expect(outcome).toBe("confirmed");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls it a captcha, to be tried again, when the service has no answer", async () => {
+    vi.useFakeTimers();
+    const run = vi.fn(async () => false);
+    expect(await waitForOutcome(fakePage(() => true), idle, { confirmed: never }, 45_000, { run })).toBe("captcha");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("never calls a sent form a captcha: no confirmation after the service's answer is a timeout", async () => {
+    vi.useFakeTimers();
+    expect(await waitForOutcome(fakePage(() => true), idle, { confirmed: never }, 45_000, { run: async () => true })).toBe("timeout");
+  });
+
+  it("still gives up on a picture test nobody is solving when no service stands by", async () => {
+    vi.useFakeTimers();
+    expect(await waitForOutcome(fakePage(() => true), idle, { confirmed: never }, 45_000)).toBe("captcha");
   });
 });
 
