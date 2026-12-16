@@ -109,7 +109,8 @@ interface Settings {
   minVerdict: "strong" | "good";
 }
 
-export function AutoApplySettings({ initial, ready }: { initial: Settings; ready: string | null }) {
+/** `initial.limitLocked`: the admin set the daily limit, so it is shown and can't be changed here. */
+export function AutoApplySettings({ initial, ready }: { initial: Settings & { limitLocked?: boolean }; ready: string | null }) {
   const [s, setS] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -145,17 +146,24 @@ export function AutoApplySettings({ initial, ready }: { initial: Settings; ready
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="daily-limit">Applications per day</label>
-          <select
-            id="daily-limit"
-            className="input"
-            value={s.dailyLimit}
-            disabled={busy}
-            onChange={(e) => save({ ...s, dailyLimit: Number(e.target.value) })}
-          >
-            {[1, 3, 5, 10, 15, 20, 25].map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
+          {initial.limitLocked ? (
+            <>
+              <input id="daily-limit" className="input bg-slate-50 text-slate-600" value={s.dailyLimit} readOnly />
+              <p className="hint">Set by your LeoPad admin.</p>
+            </>
+          ) : (
+            <select
+              id="daily-limit"
+              className="input"
+              value={s.dailyLimit}
+              disabled={busy}
+              onChange={(e) => save({ ...s, dailyLimit: Number(e.target.value) })}
+            >
+              {[1, 3, 5, 10, 15, 20, 25].map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          )}
         </div>
         <div>
           <label className="label" htmlFor="min-verdict">Apply to</label>

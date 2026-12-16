@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { extraAdmin, isAdminRow } from "@/lib/core/access";
 import { sql } from "@/lib/core/db";
 import { codeVersion } from "@/lib/core/version";
 
@@ -23,18 +24,29 @@ export interface ApplySettingsView extends ApplySettings {
   stoppedReason: string | null;
   /** Why the watchdog paused all sending, or null. Cleared by the self-check in `recover.ts`, never by the user. */
   haltedReason: string | null;
+  /** The daily limit is set by the admin (Settings, Admin) and the user can't change it. */
+  limitLocked: boolean;
 }
 
 export const DEFAULT_TIME_ZONE = "America/Los_Angeles";
 
+/**
+ * The daily limit the admin set for this account, or null for an admin's own account and for
+ * one with no line on the access list. Such a limit replaces whatever the user picks.
+ * `$1` is the user, `$2` is `extraAdmin()`.
+ */
+const ADMIN_LIMIT = `(select m.daily_limit from members m join users u on u.email = m.email where u.id = $1 and not ${isAdminRow("m", "$2")})`;
+
 export async function getApplySettings(userId: string): Promise<ApplySettingsView> {
-  const [row] = await sql<{ enabled: boolean; daily_limit: number; min_verdict: string; paused_until: Date | null; skip_companies: string[]; only_companies: string[]; time_zone: string; stopped_reason: string | null; halted_reason: string | null }>(
-    "select enabled, daily_limit, min_verdict, case when paused_until > now() then paused_until end as paused_until, skip_companies, only_companies, time_zone, stopped_reason, halted_reason from apply_settings where user_id = $1",
-    [userId],
+  const [row] = await sql<{ enabled: boolean | null; daily_limit: number | null; min_verdict: string | null; paused_until: Date | null; skip_companies: string[] | null; only_companies: string[] | null; time_zone: string | null; stopped_reason: string | null; halted_reason: string | null; admin_limit: number | null }>(
+    `select s.enabled, s.daily_limit, s.min_verdict, case when s.paused_until > now() then s.paused_until end as paused_until,
+            s.skip_companies, s.only_companies, s.time_zone, s.stopped_reason, s.halted_reason, ${ADMIN_LIMIT} as admin_limit
+     from (select $1::uuid as user_id) me left join apply_settings s on s.user_id = me.user_id`,
+    [userId, extraAdmin()],
   );
   return {
     enabled: row?.enabled ?? false,
-    dailyLimit: row?.daily_limit ?? 10,
+    dailyLimit: row?.admin_limit ?? row?.daily_limit ?? 10,
     minVerdict: row?.min_verdict === "strong" ? "strong" : "good",
     pausedUntil: row?.paused_until ? new Date(row.paused_until).toISOString() : null,
     skipCompanies: row?.skip_companies ?? [],
@@ -42,6 +54,7 @@ export async function getApplySettings(userId: string): Promise<ApplySettingsVie
     timeZone: row?.time_zone ?? DEFAULT_TIME_ZONE,
     stoppedReason: row?.stopped_reason ?? null,
     haltedReason: row?.halted_reason ?? null,
+    limitLocked: row?.admin_limit != null,
   };
 }
 
@@ -119,11 +132,13 @@ export async function setPause(userId: string, until: Date | null): Promise<void
   );
 }
 
+/** Saves the user's choices. Where the admin set the daily limit, that limit is kept whatever `dailyLimit` says. */
 export async function saveApplySettings(userId: string, s: ApplySettings): Promise<void> {
   await sql(
-    `insert into apply_settings (user_id, enabled, daily_limit, min_verdict, updated_at) values ($1, $2, $3, $4, now())
+    `insert into apply_settings (user_id, enabled, daily_limit, min_verdict, updated_at)
+     values ($1, $3, coalesce(${ADMIN_LIMIT}, $4::int), $5, now())
      on conflict (user_id) do update set enabled = excluded.enabled, daily_limit = excluded.daily_limit,
        min_verdict = excluded.min_verdict, updated_at = now()`,
-    [userId, s.enabled, s.dailyLimit, s.minVerdict],
+    [userId, extraAdmin(), s.enabled, s.dailyLimit, s.minVerdict],
   );
 }

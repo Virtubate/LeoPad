@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
 import { recoverFromHalt } from "@/lib/apply/recover";
 import { runScheduledStep } from "@/lib/apply/schedule";
+import { notDisabled } from "@/lib/core/access";
 import { sql } from "@/lib/core/db";
 import { error } from "@/lib/core/http";
 import { isLive } from "@/lib/core/live";
@@ -38,7 +39,8 @@ async function runApply() {
   const deadline = Date.now() + 275_000;
   try {
     const accounts = await sql<{ user_id: string }>(
-      "select user_id from email_accounts where status <> 'error' or last_sync_at < now() - interval '1 hour'",
+      `select user_id from email_accounts
+       where (status <> 'error' or last_sync_at < now() - interval '1 hour') and ${notDisabled("email_accounts.user_id")}`,
     );
     let synced = 0;
     let questionsEmailed = 0;

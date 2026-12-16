@@ -3,6 +3,7 @@ import type { ApplicationProfile } from "./application-profile";
 import { getApplicationProfile, saveApplicationProfile } from "./application-store";
 import { sql } from "@/lib/core/db";
 import { callOpenRouter, openRouterConfig } from "@/lib/ai/openrouter";
+import { recordUsage } from "@/lib/core/usage";
 import { redactContact } from "@/lib/core/privacy";
 import { getProfile, hasAiConsent, saveProfile } from "./store";
 import { release, reserve } from "@/lib/core/quota";
@@ -44,7 +45,7 @@ export async function readResume(userId: string): Promise<{ profile: ResumeProfi
   const text = redactContact(row.resume_text);
   let profile: ResumeProfile | null = null;
   try {
-    profile = parseResumeProfile(await callOpenRouter(ai.apiKey, ai.model, buildResumeProfileMessages(text), { maxTokens: 6000, timeoutMs: 120_000 }), text);
+    profile = parseResumeProfile(await callOpenRouter(ai.apiKey, ai.model, buildResumeProfileMessages(text), { maxTokens: 6000, timeoutMs: 120_000, onUsage: recordUsage(userId, "resume") }), text);
   } catch {
     profile = null;
   }

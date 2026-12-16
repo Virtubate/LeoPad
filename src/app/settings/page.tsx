@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { adminView, USAGE_DAYS } from "@/lib/admin/members";
 import { requireUser } from "@/lib/core/auth";
 import { listBankQuestions, listQuestions } from "@/lib/answers/store";
 import { getApplicationProfile } from "@/lib/profile/application-store";
@@ -11,6 +12,7 @@ import { EMPTY_PROFILE } from "@/lib/profile/profile";
 import { getProfile, hasAiConsent } from "@/lib/profile/store";
 import { getResumeProfile } from "@/lib/profile/resume-reading";
 import { prefillApplication } from "@/lib/profile/settings";
+import { AdminPanel } from "@/components/AdminPanel";
 import { AiConsentToggle } from "@/components/AiConsent";
 import { ApplicationEmail, AutoApplySettings } from "@/components/AutoApplySettings";
 import { QuestionCards } from "@/components/QuestionCards";
@@ -20,7 +22,7 @@ import { SettingsView } from "@/components/SettingsView";
 export default async function SettingsPage() {
   const user = await requireUser();
   const problem = encryptionProblem();
-  const [search, saved, questions, bank, account, applySettings, consented, resumeProfile] = await Promise.all([
+  const [search, saved, questions, bank, account, applySettings, consented, resumeProfile, people] = await Promise.all([
     getProfile(user.id),
     problem ? null : getApplicationProfile(user.id),
     listQuestions(user.id),
@@ -29,6 +31,7 @@ export default async function SettingsPage() {
     getApplySettings(user.id),
     hasAiConsent(user.id),
     getResumeProfile(user.id),
+    user.admin ? adminView() : null,
   ]);
   const applyBlocker = !browserAvailable()
     ? "The browser service isn't set up on this server yet."
@@ -63,6 +66,7 @@ export default async function SettingsPage() {
           savedAnswers={<QuestionCards questions={questions} bank={bank} part="saved" />}
           commonQuestions={<QuestionCards questions={questions} bank={bank} part="bank" />}
           waiting={questions.filter((q) => q.answer === null).length}
+          admin={people && <AdminPanel view={people} days={USAGE_DAYS} />}
         />
       </Suspense>
     </div>

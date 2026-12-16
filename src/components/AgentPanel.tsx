@@ -106,9 +106,13 @@ export function AgentPanel({ status }: { status: AgentStatus }) {
           )}
 
           <div className="mt-3 grid grid-cols-2 gap-2">
-            <select className="input py-1.5 text-xs" aria-label="Applications per day" value={status.dailyLimit} disabled={busy !== null} onChange={(e) => saveSettings({ dailyLimit: Number(e.target.value) })}>
-              {[1, 3, 5, 10, 15, 20, 25].map((n) => <option key={n} value={n}>{n} a day</option>)}
-            </select>
+            {status.limitLocked ? (
+              <p className="input bg-slate-50 py-1.5 text-xs text-slate-600" title="Set by your LeoPad admin">{status.dailyLimit} a day</p>
+            ) : (
+              <select className="input py-1.5 text-xs" aria-label="Applications per day" value={status.dailyLimit} disabled={busy !== null} onChange={(e) => saveSettings({ dailyLimit: Number(e.target.value) })}>
+                {[1, 3, 5, 10, 15, 20, 25].map((n) => <option key={n} value={n}>{n} a day</option>)}
+              </select>
+            )}
             <select className="input py-1.5 text-xs" aria-label="Which fits" value={status.minVerdict} disabled={busy !== null} onChange={(e) => saveSettings({ minVerdict: e.target.value === "strong" ? "strong" : "good" })}>
               <option value="good">Good fits</option>
               <option value="strong">Strong only</option>

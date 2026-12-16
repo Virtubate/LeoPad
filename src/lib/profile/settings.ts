@@ -74,6 +74,8 @@ export const SECTIONS = [
   { id: "preferences", label: "Job preferences", hint: "Roles, places, pay" },
   { id: "auto-apply", label: "Auto-apply", hint: "Schedule, documents, email" },
   { id: "answers", label: "Answers", hint: "Questions from forms" },
+  // Shown to the admin only.
+  { id: "admin", label: "Admin", hint: "People, limits, usage" },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]["id"];
 

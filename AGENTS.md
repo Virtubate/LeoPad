@@ -34,7 +34,9 @@ Applications can't be taken back, so:
 - Read `docs/architecture.md` before changing data flow or the schema.
 - All database access goes through `src/lib/core/db.ts`; always pass values as `$n` parameters.
 - Migrations in `migrations/` are additive only; never edit one that has shipped.
-- Every API route must call `guard()` (or `crossSiteRejection()` for sign-in routes) from `src/lib/core/http.ts`, and scope queries to the signed-in user.
+- Every API route must call `guard()` (or `crossSiteRejection()` for sign-in routes) from `src/lib/core/http.ts`, and scope queries to the signed-in user. Routes under `/api/admin/` call `guardAdmin()` instead; they are the only ones that read other users' data.
+- Every AI call passes `onUsage: recordUsage(userId, kind)` (`src/lib/core/usage.ts`), so the admin's cost figures stay complete. A new kind of call gets a new entry in `USAGE_KINDS`.
+- Sign-up only works for an email on the access list (`members`). To act as the admin on the dev server, start it with `ADMIN_EMAIL` set to the test user's email; that account can always sign up, which is also how the test user gets onto a new test database. Never write a real person's email into the code or docs: the repository is public.
 - `src/lib/` is one folder per feature (see the Layout table in `docs/architecture.md`). Put new code in the folder it belongs to; import `./file` inside a folder and `@/lib/<folder>/<file>` across folders.
 - Form adapters in `src/lib/apply/forms/` only read and fill forms. Every answer comes from the answer engine (`src/lib/answers/engine.ts`); add new answer logic to `src/lib/answers/rules.ts` with a test, never to an adapter.
 - Anything written to `application_questions.answer` goes through `src/lib/answers/store.ts`, which encrypts it.

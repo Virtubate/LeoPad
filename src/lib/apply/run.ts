@@ -14,6 +14,7 @@ import { acquireLock, releaseLock } from "@/lib/core/locks";
 import { roleKey } from "@/lib/matching/match";
 import { getProfile } from "@/lib/profile/store";
 import { LIMITS, reserve } from "@/lib/core/quota";
+import { recordBrowser } from "@/lib/core/usage";
 import { markApplied, saveAttempt, type AttemptResult, type JobRow, type Mode } from "./attempts";
 import { auditSubmission, recordProblems } from "./audit";
 import { packageProblems } from "./checklist";
@@ -162,7 +163,9 @@ export async function applyToJob(
     let tries = 0;
     while (tries < maxTries) {
       if (tries > 0 && !(result?.captcha && Date.now() + TRY_MS < deadline && (await reserve(userId, "browser")))) break;
-      const remote = await openBrowser({ proxies: tries > 0 || Boolean(adapter.captcha?.proxyFirst) }).catch((e: unknown) => e as Error);
+      const proxied = tries > 0 || Boolean(adapter.captcha?.proxyFirst);
+      const openedAt = Date.now();
+      const remote = await openBrowser({ proxies: proxied }).catch((e: unknown) => e as Error);
       if (remote instanceof Error) {
         if (result) break;
         const reason = `Couldn't start the browser: ${remote.message.slice(0, 200)}`;
@@ -192,6 +195,7 @@ export async function applyToJob(
         result = { status: "failed", reason: `The browser step failed: ${browserError(e)}`, answers: [], unanswered: [], screenshot };
       } finally {
         await remote.close();
+        await recordBrowser(userId, jobKey, openedAt, proxied);
       }
     }
     if (result && tries > 1) result = { ...result, reason: afterRetries(result, tries) };

@@ -24,11 +24,22 @@ export class OutOfCreditsError extends Error {
   }
 }
 
+/** What one call used, as OpenRouter reports it. `costUsd` is what it charged, or null when it didn't say. */
+export interface AiUsage {
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  costUsd: number | null;
+}
+
+const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0);
+
+/** `onUsage` is told what the call used once OpenRouter answers, whether or not the reply turns out usable. */
 export async function callOpenRouter(
   apiKey: string,
   model: string,
   messages: ChatMessage[],
-  options: { maxTokens?: number; timeoutMs?: number } = {},
+  options: { maxTokens?: number; timeoutMs?: number; onUsage?: (usage: AiUsage) => unknown } = {},
 ): Promise<string> {
   const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
@@ -39,12 +50,23 @@ export async function callOpenRouter(
       temperature: 0.2,
       max_tokens: options.maxTokens ?? 4000,
       response_format: { type: "json_object" },
+      usage: { include: true },
     }),
     signal: AbortSignal.timeout(options.timeoutMs ?? 90_000),
   });
   if (resp.status === 402) throw new OutOfCreditsError();
   if (!resp.ok) throw new Error(`OpenRouter returned HTTP ${resp.status}`);
   const data = await resp.json();
+  if (options.onUsage && data?.usage) {
+    const cost = data.usage.cost;
+    const usage = {
+      model,
+      promptTokens: count(data.usage.prompt_tokens),
+      completionTokens: count(data.usage.completion_tokens),
+      costUsd: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
+    };
+    await Promise.resolve(options.onUsage(usage)).catch(() => undefined);
+  }
   const choice = data?.choices?.[0];
   const content = choice?.message?.content;
   // A reply cut off at the token limit can still parse as JSON with its later fields missing.

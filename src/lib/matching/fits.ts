@@ -5,6 +5,7 @@ import { buildFitMessages, buildScreenMessages, parseFitReview, parseScreen, sam
 import { FORM_SOURCES } from "@/lib/apply/form-sources";
 import { upNext } from "@/lib/apply/queue";
 import { callOpenRouter, openRouterConfig } from "@/lib/ai/openrouter";
+import { recordUsage } from "@/lib/core/usage";
 import { redactContact } from "@/lib/core/privacy";
 import { hasAiConsent } from "@/lib/profile/store";
 import { LIMITS, release, reserve, usedToday } from "@/lib/core/quota";
@@ -82,7 +83,7 @@ async function screenNext(userId: string, resumeText: string, years: number, sho
     );
     try {
       keep = parseScreen(
-        await callOpenRouter(ai.apiKey, ai.model, buildScreenMessages({ targetTitles: profile?.titles ?? [], yearsExperience: years, resumeText, jobs }), { maxTokens: 6000, timeoutMs: 80_000 }),
+        await callOpenRouter(ai.apiKey, ai.model, buildScreenMessages({ targetTitles: profile?.titles ?? [], yearsExperience: years, resumeText, jobs }), { maxTokens: 6000, timeoutMs: 80_000, onUsage: recordUsage(userId, "screen") }),
         jobs.length,
       );
     } catch {
@@ -153,7 +154,7 @@ export async function reviewNextBatch(userId: string): Promise<{ reviewed: numbe
       let model: string;
       if (ai) {
         model = ai.model;
-        review = parseFitReview(await callOpenRouter(ai.apiKey, model, buildFitMessages(input), { maxTokens: 6000, timeoutMs: 80_000 }));
+        review = parseFitReview(await callOpenRouter(ai.apiKey, model, buildFitMessages(input), { maxTokens: 6000, timeoutMs: 80_000, onUsage: recordUsage(userId, "fit") }));
         if (!review) throw new Error("unusable reply");
       } else {
         model = "sample";

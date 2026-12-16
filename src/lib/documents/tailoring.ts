@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/core/db";
 import { callOpenRouter, openRouterConfig, OutOfCreditsError } from "@/lib/ai/openrouter";
+import { recordUsage } from "@/lib/core/usage";
 import { contactLine, redactContact } from "@/lib/core/privacy";
 import { getProfile, hasAiConsent } from "@/lib/profile/store";
 import { LIMITS, release, reserve } from "@/lib/core/quota";
@@ -48,6 +49,7 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
         await callOpenRouter(ai.apiKey, model, buildMessages({ ...input, resumeText: redactContact(resumeText) }), {
           timeoutMs: 115_000,
           maxTokens: 32_000,
+          onUsage: recordUsage(userId, "tailor"),
         }),
       );
     } catch (e) {
@@ -69,7 +71,7 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
     if (problems.length) {
       try {
         const fixed = parseLetterFix(
-          await callOpenRouter(ai.apiKey, model, buildLetterFixMessages(doc.coverLetter, problems, job.company), { timeoutMs: 60_000, maxTokens: 3000 }),
+          await callOpenRouter(ai.apiKey, model, buildLetterFixMessages(doc.coverLetter, problems, job.company), { timeoutMs: 60_000, maxTokens: 3000, onUsage: recordUsage(userId, "letter_fix") }),
         );
         if (fixed && letterProblems(fixed, job.company).length < problems.length) doc.coverLetter = fixed;
       } catch (e) {

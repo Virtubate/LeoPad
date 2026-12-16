@@ -3,6 +3,7 @@ import { buildAskMessages, parseAgentPlan } from "@/lib/agent/commands";
 import { agentStatus } from "@/lib/agent/status";
 import { error, guard, readJson } from "@/lib/core/http";
 import { callOpenRouter, openRouterConfig, OutOfCreditsError } from "@/lib/ai/openrouter";
+import { recordUsage } from "@/lib/core/usage";
 import { getProfile } from "@/lib/profile/store";
 import { release, reserve } from "@/lib/core/quota";
 
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
         locations: p?.preferredLocations ?? [],
         salaryMin: p?.salaryMin ?? 0,
       }),
-      { maxTokens: 800, timeoutMs: 40_000 },
+      { maxTokens: 800, timeoutMs: 40_000, onUsage: recordUsage(auth.user.id, "ask") },
     );
     plan = parseAgentPlan(reply);
   } catch (e) {

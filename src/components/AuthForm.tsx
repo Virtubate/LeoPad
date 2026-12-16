@@ -68,7 +68,7 @@ export function AuthForm() {
           <div>
             <label className="label" htmlFor="inviteCode">Invite code</label>
             <input id="inviteCode" name="inviteCode" required className="input" />
-            <p className="hint">LeoPad is invite-only for now. Ask the person who shared it with you.</p>
+            <p className="hint">LeoPad is invite-only for now. Sign up with the email address you were invited with and the code you were given.</p>
           </div>
         )}
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}

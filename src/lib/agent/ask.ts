@@ -24,6 +24,10 @@ export async function runActions(userId: string, actions: AgentAction[]): Promis
       case "set_auto_apply":
       case "set_daily_limit":
       case "set_min_fit": {
+        if (a.type === "set_daily_limit" && settings.limitLocked) {
+          done.push(`Your daily limit is set by your LeoPad admin, so it stays at ${settings.dailyLimit}.`);
+          break;
+        }
         settings = {
           ...settings,
           ...(a.type === "set_auto_apply" && { enabled: a.enabled }),

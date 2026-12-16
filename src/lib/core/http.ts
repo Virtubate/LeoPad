@@ -68,3 +68,10 @@ export async function guard(request: Request): Promise<{ user: User } | { respon
   if (!user) return { response: error(401, "Sign in first.") };
   return { user };
 }
+
+/** `guard` for the admin's routes: anyone else gets the same answer as for a page that doesn't exist. */
+export async function guardAdmin(request: Request): Promise<{ user: User } | { response: Response }> {
+  const auth = await guard(request);
+  if ("response" in auth) return auth;
+  return auth.user.admin ? auth : { response: error(404, "Not found.") };
+}

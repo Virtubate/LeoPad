@@ -1,4 +1,5 @@
 import "server-only";
+import { notDisabled } from "@/lib/core/access";
 import { sql } from "@/lib/core/db";
 import { reviewNextBatch } from "@/lib/matching/fits";
 import { jobsStatus, refreshBatch } from "@/lib/jobs/refresh";
@@ -34,7 +35,7 @@ export async function discover(budgetMs: number): Promise<DiscoverResult> {
   const users = await sql<{ user_id: string }>(
     `select s.user_id from apply_settings s
      join application_profiles p on p.user_id = s.user_id and p.complete
-     where s.enabled order by s.user_id`,
+     where s.enabled and ${notDisabled("s.user_id")} order by s.user_id`,
   );
   for (const { user_id: userId } of users) {
     if (Date.now() > deadline) break;

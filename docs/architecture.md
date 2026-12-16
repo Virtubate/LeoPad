@@ -30,6 +30,7 @@ company boards ──> refresh ──> jobs (shared) ──> keyword rank per us
 | `apply/` | Auto-apply. `queue.ts`: what gets applied to next. `run.ts`: one application from checks to submission. `schedule.ts`: the scheduled step. `attempts.ts`: the record of every attempt and its proof. `documents.ts`: the files to upload. `rules.ts`: postings that clash with the user's needs. `settings.ts`: the user's auto-apply settings. `browser.ts`: Browserbase, or local Chromium in development. `applications.ts`: statuses and repost detection. `backlog.ts`, `now.ts`, `top.ts`: the Backlog page and "apply now". |
 | `apply/forms/` | One adapter per site (`greenhouse.ts`, `ashby.ts`, `lever.ts`), each with two functions: list the form's required questions without a browser, and fill the form in one. `types.ts` is their shared contract, `captcha.ts` the wait for a captcha to clear, `index.ts` picks the adapter for a job. An adapter never decides an answer; it asks the engine. |
 | `inbox/` | `inbox.ts`: reads the application inbox over IMAP. `classify.ts`: sorts each email and ties it to an application. |
+| `admin/` | `members.ts`: the access list and what the admin sees about each person (Settings, Admin). |
 | `agent/` | `status.ts`: what the agent panel shows. `commands.ts`, `ask.ts`: "Ask LeoPad", which turns a typed instruction into actions from a fixed list. `pipeline.ts`: the scheduled discovery run. |
 
 `migrations/` holds SQL migrations, applied at build time by `scripts/migrate.mjs` (additive only). `tests/` holds offline unit tests (`npm test`).
@@ -37,6 +38,8 @@ company boards ──> refresh ──> jobs (shared) ──> keyword rank per us
 ## Data model
 
 - `users`, `sessions`: email and scrypt password hash; sessions are random tokens stored as SHA-256 hashes, sent as an httpOnly cookie. Expired sessions are removed by the scheduler.
+- `members`: the access list, keyed by email: full name, the daily limit the admin set, whether the account is turned off, and which line is the admin's (`is_admin`). A line exists before the person signs up; every account has one.
+- `ai_usage`, `browser_usage`: one row per AI call (who it was for, what for, the model, tokens, and what OpenRouter charged) and per browser opened to fill a form (seconds open). Written by `core/usage.ts`.
 - `apply_settings`, `apply_attempts`: each user's auto-apply settings (with `stopped_reason`, why scheduled sending can't run right now, and `halted_reason`, set by the watchdog and cleared by its self-check), and every attempt with its status, reason, the answers entered, screenshots and the documents sent.
 - `sending_halts`: each time the watchdog paused sending: the application and release that caused it, the self-checks since, and when and by which release it was cleared.
 - `profiles`: one per user. `data` holds the search profile; `resume_text` holds the text of the uploaded resume (the PDF itself is not stored).
@@ -55,11 +58,21 @@ Marking a job as applied is refused (with an override) when the user already app
 
 ## Security
 
-- Sign-up needs the `INVITE_CODE` secret; without it sign-up is closed, except on a local dev server where the code is `local`. Passwords are hashed with scrypt, an account locks for 15 minutes after 8 wrong passwords, and an unknown email takes as long to refuse as a wrong password.
+- Sign-up needs the `INVITE_CODE` secret and an email on the access list (see "Access and the admin"); without the secret sign-up is closed, except on a local dev server where the code is `local`. Passwords are hashed with scrypt, an account locks for 15 minutes after 8 wrong passwords, and an unknown email takes as long to refuse as a wrong password.
 - Every API route checks `Sec-Fetch-Site` (or `Origin`) and the session through `guard()`, and every query is scoped to the signed-in user. `tests/api-routes.test.ts` fails when a route has no such check. The scheduler's route takes a bearer secret (`CRON_SECRET`) instead. Request bodies are read with a size cap that stops reading as soon as it is exceeded.
 - The application profile, saved answers and the inbox app password are encrypted with AES-256-GCM under a key derived from `LEOPAD_ENCRYPTION_KEY` (8+ characters, stretched with scrypt). Production refuses to save them without the key. The key must never change.
 - `src/proxy.ts` gives every page a Content-Security-Policy: scripts only from this site with a per-request nonce, images only from this site and the logo service, no framing by other sites, forms post only here. `next.config.ts` adds `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy` and `Cross-Origin-Opener-Policy` to every response.
 - The AI never receives contact details: they are removed from the resume before it is sent, and the facts given for form answers leave out the address, email, phone and self-identification answers.
+
+## Access and the admin
+
+LeoPad is invite-only. One account is the admin: the line flagged `members.is_admin` (the oldest account, set by migration 022; no email is written in the code). On a test copy `ADMIN_EMAIL` names one more admin, the made-up test user. Only an admin sees Settings, Admin, and only an admin passes `guardAdmin()`, which answers everyone else with 404.
+
+- **Who gets in.** The admin adds a person to `members` by email, with their name and a daily limit. `signUp` accepts only an email on that list (and the invite code, checked by the route first); `signIn` and `currentUser` refuse an account that is off the list or turned off, so a session stops working the moment the admin turns the account off. Turning it off also deletes the person's sessions. Email addresses aren't verified, so the invite code is what stops someone else signing up with an invited address: share it privately.
+- **The daily limit is the admin's.** For everyone but an admin, `saveApplySettings` writes the limit from `members` whatever the request says, and `updateMember` copies a changed limit into `apply_settings` in the same statement, so the scheduler keeps reading one column. The person sees the number in Auto-apply, the agent panel and onboarding without a control; they can still turn auto-apply on or off and pause it. `ApplySettingsView.limitLocked` tells the UI.
+- **Turned-off accounts cost nothing.** The scheduled send, the discovery run and inbox syncing all skip them (`notDisabled()` in `core/access.ts`). Their data is kept.
+- **What the admin sees.** `adminView()` returns, per person: their Activity counts (sent today and in 7 days, submitted, waiting on answers, failed, skipped), their Applications by status, fit reviews, open questions, and 30 days of AI usage by purpose with its cost, plus browser time. Counts only: the admin page shows no resumes, answers or job lists.
+- **Usage.** `callOpenRouter` reports each call's tokens and cost to `onUsage`; every caller passes `recordUsage(userId, kind)`. Recording never fails the call. Cost is what OpenRouter charged (`usage.cost`), so it needs no price table. `docs/future-data-analytics.md` lists what this data could answer later.
 
 ## Candidate profile rules
 

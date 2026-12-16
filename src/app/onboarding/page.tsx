@@ -25,7 +25,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       hasResume={search?.hasResume ?? false}
       canAutoApply={browserAvailable()}
       startAt={step}
-      autoApply={{ enabled: settings.enabled || isNew, dailyLimit: isNew ? 5 : settings.dailyLimit }}
+      autoApply={{ enabled: settings.enabled || isNew, dailyLimit: isNew && !settings.limitLocked ? 5 : settings.dailyLimit, limitLocked: settings.limitLocked }}
       aiConsent={consented || isNew}
     />
   );

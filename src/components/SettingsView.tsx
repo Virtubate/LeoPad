@@ -60,10 +60,13 @@ export function SettingsView(props: {
   savedAnswers: ReactNode;
   commonQuestions: ReactNode;
   waiting: number;
+  /** The Admin section, for the admin's account only. */
+  admin?: ReactNode;
 }) {
   const router = useRouter();
   const params = useSearchParams();
-  const fromUrl = (SECTIONS.find((s) => s.id === params.get("s"))?.id ?? "profile") as SectionId;
+  const sections = SECTIONS.filter((s) => s.id !== "admin" || props.admin);
+  const fromUrl = (sections.find((s) => s.id === params.get("s"))?.id ?? "profile") as SectionId;
   const [section, setSection] = useState<SectionId>(fromUrl);
   useEffect(() => setSection(fromUrl), [fromUrl]);
   const [search, setSearch] = useState(props.search);
@@ -185,7 +188,7 @@ export function SettingsView(props: {
     <div className="flex gap-10">
       <nav className="sticky top-6 hidden h-fit w-56 shrink-0 md:block">
         <ul className="space-y-1">
-          {SECTIONS.map((s) => {
+          {sections.map((s) => {
             const left = missing.filter((m) => sectionOfMissing(m) === s.id).length;
             return (
               <li key={s.id}>
@@ -211,7 +214,7 @@ export function SettingsView(props: {
 
       <div className="min-w-0 max-w-4xl flex-1">
         <select className="input mb-6 md:hidden" value={section} onChange={(e) => go(e.target.value as SectionId)} aria-label="Section">
-          {SECTIONS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          {sections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
         {error && <p className="mb-5 rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-900">{error}</p>}
 
@@ -427,6 +430,8 @@ export function SettingsView(props: {
             </Block>
           </>
         )}
+
+        {section === "admin" && props.admin}
 
         {section === "answers" && (
           <>

@@ -9,6 +9,8 @@ import { groupByJob, type OpenQuestion, type WaitingJob } from "@/lib/answers/qu
 export interface AgentStatus {
   enabled: boolean;
   dailyLimit: number;
+  /** The daily limit is set by the admin and the user can't change it. */
+  limitLocked: boolean;
   minVerdict: "strong" | "good";
   pausedUntil: string | null;
   timeZone: string;
@@ -55,6 +57,7 @@ export async function agentStatus(userId: string): Promise<AgentStatus> {
   return {
     enabled: settings.enabled,
     dailyLimit: settings.dailyLimit,
+    limitLocked: settings.limitLocked,
     minVerdict: settings.minVerdict,
     pausedUntil: settings.pausedUntil,
     timeZone: settings.timeZone,

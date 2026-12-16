@@ -11,5 +11,5 @@ export async function POST(request: Request) {
   const invalid = validateCredentials(body.email, body.password);
   if (invalid) return error(400, invalid);
   const result = await signUp(body.email as string, body.password as string);
-  return result.error ? error(409, result.error) : Response.json({ ok: true });
+  return result.error ? error(result.status ?? 409, result.error) : Response.json({ ok: true });
 }

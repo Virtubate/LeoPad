@@ -3,6 +3,7 @@ import type { ApplicationProfile } from "@/lib/profile/application-profile";
 import { sql } from "@/lib/core/db";
 import { buildChoiceMessages, buildDraftMessages, parseChoices, parseDrafts, type ChoiceQuestion } from "./prompts";
 import { callOpenRouter, openRouterConfig } from "@/lib/ai/openrouter";
+import { recordUsage } from "@/lib/core/usage";
 import { redactContact } from "@/lib/core/privacy";
 import { getProfile, hasAiConsent } from "@/lib/profile/store";
 import { release, reserve } from "@/lib/core/quota";
@@ -35,7 +36,7 @@ export async function draftAnswers(
         job,
         questions: labels,
       }),
-      { timeoutMs: 60_000, maxTokens: 3000 },
+      { timeoutMs: 60_000, maxTokens: 3000, onUsage: recordUsage(userId, "answer") },
     );
     parseDrafts(reply, labels.length).forEach((answer, i) => {
       if (answer) drafted.set(labels[i], answer);
@@ -85,7 +86,7 @@ export async function answerQuestions(
         job,
         questions,
       }),
-      { timeoutMs: 60_000, maxTokens: 6000 },
+      { timeoutMs: 60_000, maxTokens: 6000, onUsage: recordUsage(userId, "answer") },
     );
     parseChoices(reply, questions).forEach((answer, i) => {
       if (answer) answered.set(questions[i].label, answer);
