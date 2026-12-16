@@ -92,6 +92,10 @@ Keyword ranking (title, skills, seniority) narrows 15,000 jobs to a few hundred.
 
 Before LeoPad applies for anyone, they fill in onboarding (or `/settings`): contact details, links, work authorization and sponsorship, preferences, background, the common yes/no questions, and the voluntary self-identification questions ("I don't wish to answer" by default).
 
+Onboarding asks for the AI's permission on its first step, with the resume, so the AI can read the resume straight away. The screen then polls `GET /api/resume/read` and fills the steps still ahead (current job, years, education, home city) with `fillFromReading`; what the person typed is never replaced. The header's "City, ST ZIP" is read without AI (`contactFromResume`). One optional step connects the application inbox, which Greenhouse's emailed security codes need.
+
+The Jobs page filters live in `jobs/filters.ts` (`JobFilters`, `passesFilters`) and are remembered in a cookie. `AllFilters.tsx` is the side panel holding every filter; its changes are a draft, counted live, and apply when "Show N jobs" is pressed.
+
 `answers/engine.ts` answers every question of every form, both before a browser opens and while the page is being filled, so a question gets the same answer either way. It tries, in order:
 
 1. The profile, through the rules in `answers/rules.ts`. A rule's answer is fitted to the form's own choices: "Male" picks "Man", "No" picks "I am not authorized..." when the two choices mirror each other. Contact rules answer field labels only, never a question that merely mentions "LinkedIn" or "phone". The right to work is kept apart from needing sponsorship.

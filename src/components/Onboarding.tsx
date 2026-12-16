@@ -1,14 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EEO_OPTIONS, VISA_STATUSES, WORK_MODES, type ApplicationProfile, type YesNo } from "@/lib/profile/application-profile";
 import { postJson } from "@/lib/core/client";
 import type { ResumeSuggestions } from "@/lib/profile/resume";
-import { fillFromResume } from "@/lib/profile/settings";
+import { fillFromReading, fillFromResume, type ResumeReading } from "@/lib/profile/settings";
 import type { SearchProfile } from "@/lib/core/types";
 import { AI_DISCLOSURE } from "./AiConsent";
 import { AddressInput } from "./AddressInput";
+import { ApplicationEmail } from "./AutoApplySettings";
 import { TagInput } from "./TagInput";
 
 const ROLE_SUGGESTIONS = [
@@ -47,7 +48,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-export function Onboarding(props: { search: SearchProfile; application: ApplicationProfile; hasResume: boolean; canAutoApply: boolean; startAt?: string; autoApply: { enabled: boolean; dailyLimit: number; limitLocked?: boolean }; aiConsent: boolean }) {
+export function Onboarding(props: { search: SearchProfile; application: ApplicationProfile; hasResume: boolean; canAutoApply: boolean; startAt?: string; autoApply: { enabled: boolean; dailyLimit: number; limitLocked?: boolean }; aiConsent: boolean; email: Parameters<typeof ApplicationEmail>[0]["account"] }) {
   const router = useRouter();
   const [search, setSearch] = useState(props.search);
   const [app, setApp] = useState(props.application);
@@ -58,6 +59,27 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
   const [aiOk, setAiOk] = useState(props.aiConsent);
   const [finishing, setFinishing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+
+  const reading = async (): Promise<ResumeReading | null> => {
+    const resp = await fetch("/api/resume/read").catch(() => null);
+    return resp?.ok ? ((await resp.json()) as { reading: ResumeReading | null }).reading : null;
+  };
+
+  /** The AI reads the resume in the background; when it finishes, its findings fill the steps still ahead. */
+  async function awaitReading(before: string | null) {
+    for (let i = 0; i < 40 && open.current; i++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const found = await reading();
+      if (found && found.readAt !== before) return setApp((prev) => fillFromReading(prev, found));
+    }
+  }
 
   const setS = <K extends keyof SearchProfile>(key: K, value: SearchProfile[K]) => setSearch((p) => ({ ...p, [key]: value }));
   function set<G extends keyof ApplicationProfile, K extends keyof ApplicationProfile[G]>(group: G, key: K, value: ApplicationProfile[G][K]) {
@@ -92,6 +114,8 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
     const body = new FormData();
     body.append("resume", file);
     try {
+      // The AI may only read the resume once the person has agreed to it.
+      const before = aiOk && (await postJson("/api/ai-consent", { enabled: true })).ok ? ((await reading())?.readAt ?? null) : undefined;
       const resp = await fetch("/api/resume", { method: "POST", body });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) return setNote({ ok: false, text: data.error ?? "Upload failed." });
@@ -104,6 +128,7 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
         secondarySkills: p.secondarySkills.length ? p.secondarySkills : [...s.coreSkills.slice(12), ...s.secondarySkills],
       }));
       setNote({ ok: true, text: `Got it. Read ${file.name} and filled in what I could find.` });
+      if (before !== undefined) awaitReading(before);
       next();
     } catch {
       setNote({ ok: false, text: "Upload failed. Check your connection and try again." });
@@ -141,6 +166,10 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
             <span className="mt-1 text-sm">{uploading ? "This takes a few seconds." : "or click to choose a PDF (under 5 MB)"}</span>
           </button>
           <input ref={fileRef} type="file" accept="application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+          <label className="mt-4 flex items-start gap-3 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-slate-900" checked={aiOk} onChange={(e) => setAiOk(e.target.checked)} />
+            <span><span className="font-medium text-slate-900">Let AI read my resume and fill in the next steps</span><span className="mt-1 block text-slate-500">{AI_DISCLOSURE}</span></span>
+          </label>
         </div>
       ),
     },
@@ -256,6 +285,14 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
           <Field label="Phone">{input("contact", "phone", { type: "tel", placeholder: "(619) 555-0100" })}</Field>
         </div>
       ),
+    },
+    {
+      id: "inbox",
+      title: "Connect your application inbox",
+      why: "Greenhouse emails a security code on most applications. I read it from this inbox and type it in; without it, those applications can't go out.",
+      optional: true,
+      done: () => !!props.email,
+      body: () => <ApplicationEmail account={props.email} bare />,
     },
     {
       id: "address",
@@ -459,7 +496,8 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
       <main
         className="flex flex-1 flex-col"
         onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.defaultPrevented || (e.target as HTMLElement).tagName === "TEXTAREA") return;
+          // Enter inside a form of its own (connecting the inbox) submits that form.
+          if (e.key !== "Enter" || e.defaultPrevented || (e.target as HTMLElement).tagName === "TEXTAREA" || (e.target as HTMLElement).closest("form")) return;
           e.preventDefault();
           if (last) finish();
           else if (canContinue) next();
@@ -482,14 +520,14 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
               <p className="mb-8 text-sm text-slate-600">{step.why}</p>
             </div>
             {step.body()}
-            {note && <p className={`mt-4 text-sm ${note.ok ? "text-emerald-700" : "text-rose-600"}`}>{note.text}</p>}
+            {note && (!note.ok || index <= 1) && <p className={`mt-4 text-sm ${note.ok ? "text-emerald-700" : "text-rose-600"}`}>{note.text}</p>}
             {saveError && <p className="mt-4 text-sm text-rose-600">{saveError}</p>}
             <div className="mt-10 flex items-center gap-3">
               {index > 0 && <button type="button" className="btn-secondary px-5 py-2.5" onClick={() => setIndex((i) => i - 1)}>Back</button>}
               {last ? (
                 <button type="button" className="btn-primary px-6 py-2.5" disabled={finishing} onClick={finish}>{finishing ? "Setting up…" : "Show me my jobs"}</button>
               ) : (
-                <button type="button" className="btn-primary px-6 py-2.5" disabled={!canContinue} onClick={next}>Continue</button>
+                <button type="button" className="btn-primary px-6 py-2.5" disabled={!canContinue} onClick={next}>{step.optional && !step.done() ? "Skip for now" : "Continue"}</button>
               )}
               {!last && !canContinue && step.id === "resume" && (
                 <button type="button" className="btn-ghost" onClick={() => setIndex((i) => i + 1)}>Skip for now</button>

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { similarSaved } from "@/lib/answers/rules";
-import { jobLevel, jobWorkplace, NO_FILTERS, passesFilters, postedAgo, readFilters, readJobsView, DEFAULT_JOBS_VIEW, topPlaces } from "@/lib/jobs/filters";
+import { activeFilterCount, topCompanies, jobLevel, jobWorkplace, NO_FILTERS, passesFilters, postedAgo, readFilters, readJobsView, DEFAULT_JOBS_VIEW, topPlaces } from "@/lib/jobs/filters";
 import { companyDomain } from "@/lib/jobs/logos";
 
-const job = { title: "Product Analyst", locations: ["San Diego, CA"], remote: false, years: 3, pay: { min: 110000, max: 140000 }, sponsorship: "unknown" };
+const job = { title: "Product Analyst", company: "Acme", postedAt: "2026-12-10T12:00:00.000Z", locations: ["San Diego, CA"], remote: false, years: 3, pay: { min: 110000, max: 140000 }, sponsorship: "unknown" };
 
 describe("jobLevel", () => {
   it("reads seniority from the title", () => {
@@ -42,6 +42,29 @@ describe("passesFilters", () => {
     expect(passesFilters({ ...job, sponsorship: "likely" }, { ...NO_FILTERS, sponsorsOnly: true })).toBe(true);
     expect(passesFilters(job, { ...NO_FILTERS, workplaces: ["Remote"] })).toBe(false);
     expect(passesFilters(job, { ...NO_FILTERS, levels: ["Mid level"] })).toBe(true);
+  });
+
+  it("filters by title words, company, posting date and listed pay", () => {
+    const now = new Date("2026-12-15T12:00:00.000Z").getTime();
+    expect(passesFilters(job, { ...NO_FILTERS, titleWords: ["systems", "ANALYST"] })).toBe(true);
+    expect(passesFilters(job, { ...NO_FILTERS, titleWords: ["engineer"] })).toBe(false);
+    expect(passesFilters(job, { ...NO_FILTERS, hideTitleWords: ["product"] })).toBe(false);
+    expect(passesFilters(job, { ...NO_FILTERS, hideTitleWords: ["senior"] })).toBe(true);
+    expect(passesFilters(job, { ...NO_FILTERS, companies: ["acme"] })).toBe(true);
+    expect(passesFilters(job, { ...NO_FILTERS, companies: ["Globex"] })).toBe(false);
+    expect(passesFilters(job, { ...NO_FILTERS, hideCompanies: ["ACME"] })).toBe(false);
+    // "Acme" isn't hidden by a longer name that contains it.
+    expect(passesFilters(job, { ...NO_FILTERS, hideCompanies: ["Acme Labs"] })).toBe(true);
+    expect(passesFilters(job, { ...NO_FILTERS, postedWithin: 7 }, now)).toBe(true);
+    expect(passesFilters(job, { ...NO_FILTERS, postedWithin: 3 }, now)).toBe(false);
+    expect(passesFilters({ ...job, postedAt: null }, { ...NO_FILTERS, postedWithin: 30 }, now)).toBe(false);
+    // "Lists pay" works on its own, without a minimum.
+    expect(passesFilters({ ...job, pay: null }, { ...NO_FILTERS, payListed: true })).toBe(false);
+    expect(passesFilters(job, { ...NO_FILTERS, payListed: true })).toBe(true);
+    expect(activeFilterCount(NO_FILTERS)).toBe(0);
+    expect(activeFilterCount({ ...NO_FILTERS, payListed: true, hideCompanies: ["Acme"], companies: ["Globex"], postedWithin: 7, titleWords: ["analyst"] })).toBe(4);
+    expect(topCompanies([{ company: "B" }, { company: "A" }, { company: "B" }], 2)).toEqual(["B", "A"]);
+    expect(readFilters({ postedWithin: 5, companies: ["Acme", 1], titleWords: ["x".repeat(100)] })).toEqual({ ...NO_FILTERS, companies: ["Acme"], titleWords: ["x".repeat(60)] });
   });
 });
 

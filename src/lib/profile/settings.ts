@@ -57,12 +57,44 @@ export function fillFromResume<T extends ApplicationProfile>(app: T, s: ResumeSu
       lastName: keep(app.contact.lastName, rest.join(" ")),
       email: keep(app.contact.email, s.contact.email),
       phone: keep(app.contact.phone, s.contact.phone),
+      city: keep(app.contact.city, s.contact.city),
+      state: keep(app.contact.state, s.contact.state),
+      postalCode: keep(app.contact.postalCode, s.contact.postalCode),
     },
     links: {
       ...app.links,
       linkedin: keep(app.links.linkedin, s.contact.linkedin),
       github: keep(app.links.github, s.contact.github),
       website: keep(app.links.website, s.contact.website),
+    },
+  };
+}
+
+/** What the AI's reading of the resume offers for the answers: the current job, years, education and home city. */
+export interface ResumeReading {
+  readAt: string;
+  background: ApplicationProfile["background"];
+  location: string;
+}
+
+/** Fills the answers the person hasn't given yet from the AI's reading of their resume; what they typed stays. */
+export function fillFromReading<T extends ApplicationProfile>(app: T, reading: ResumeReading): T {
+  const keep = (current: string, found: string) => current || found;
+  const bg = app.background;
+  const found = reading.background;
+  const [city = "", state = ""] = reading.location.split(",").map((s) => s.trim());
+  const home = !app.contact.city && !app.contact.state && /^[A-Z]{2}$/.test(state) ? { city, state } : {};
+  return {
+    ...app,
+    contact: { ...app.contact, ...home },
+    background: {
+      ...bg,
+      currentTitle: keep(bg.currentTitle, found.currentTitle),
+      currentEmployer: keep(bg.currentEmployer, found.currentEmployer),
+      currentStart: keep(bg.currentStart, found.currentStart),
+      formerEmployers: keep(bg.formerEmployers, found.formerEmployers),
+      yearsExperience: keep(bg.yearsExperience, found.yearsExperience),
+      education: bg.education.some((e) => e.school.trim()) ? bg.education : found.education.length ? found.education : bg.education,
     },
   };
 }

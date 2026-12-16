@@ -11,7 +11,8 @@ interface EmailAccount {
   lastSyncAt: string | null;
 }
 
-export function ApplicationEmail({ account }: { account: EmailAccount | null }) {
+/** `bare`: without the heading and divider, for use inside an onboarding step that has its own title. */
+export function ApplicationEmail({ account, bare = false }: { account: EmailAccount | null; bare?: boolean }) {
   const router = useRouter();
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
@@ -33,8 +34,8 @@ export function ApplicationEmail({ account }: { account: EmailAccount | null }) 
   }
 
   return (
-    <section id="email" className="space-y-4 border-b border-slate-100 py-7 first:pt-0">
-      <h3 className="font-display text-xl">Application email</h3>
+    <section id="email" className={bare ? "space-y-4" : "space-y-4 border-b border-slate-100 py-7 first:pt-0"}>
+      {!bare && <h3 className="font-display text-xl">Application email</h3>}
       <p className="text-sm text-slate-600">
         A Gmail account made just for job applications. LeoPad applies with this address, reads its inbox for security
         codes, and updates your Applications when companies reply. Use this same address as your email under Profile.

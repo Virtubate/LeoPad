@@ -6,14 +6,14 @@ import { useEffect, useMemo, useState } from "react";
 import { TOP_COUNT } from "@/lib/apply/top";
 import { postJson, safeUrl } from "@/lib/core/client";
 import { formSource } from "@/lib/apply/form-sources";
-import { activeFilterCount, JOBS_VIEW_COOKIE, LEVELS, NO_FILTERS, passesFilters, postedAgo, topPlaces, WORKPLACES, type JobFilters, type SavedJobsView } from "@/lib/jobs/filters";
+import { activeFilterCount, JOBS_VIEW_COOKIE, LEVELS, NO_FILTERS, passesFilters, postedAgo, topCompanies, topPlaces, WORKPLACES, type JobFilters, type SavedJobsView } from "@/lib/jobs/filters";
 import type { MatchView } from "@/lib/matching/matches";
-import { Bookmark, BookmarkCheck, Check, ExternalLink, FileText, MapPin, Search, Sparkles, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, Check, ExternalLink, FileText, MapPin, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { AllFilters, type FitFilter } from "./AllFilters";
 import { CompanyAvatar } from "./CompanyAvatar";
 import { FilterMenu, MenuOption } from "./FilterMenu";
 
 type View = "review" | "saved" | "all";
-type FitFilter = "any" | "good" | "strong";
 type Sort = "fit" | "newest";
 const PAGE = 24;
 
@@ -149,6 +149,8 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply,
   const [filters, setFilters] = useState<JobFilters>(savedView.filters);
   const [placeQuery, setPlaceQuery] = useState("");
   const places = useMemo(() => topPlaces(matches), [matches]);
+  const companies = useMemo(() => topCompanies(matches), [matches]);
+  const [allOpen, setAllOpen] = useState(false);
   const setFilter = <K extends keyof JobFilters>(key: K, value: JobFilters[K]) => {
     setFilters((f) => ({ ...f, [key]: value }));
     setLimit(PAGE);
@@ -173,22 +175,24 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply,
   const queued = (m: MatchView) =>
     fillable(m) && !statuses[m.key] && allowedCompany(m.company) && (m.fit?.verdict === "strong" || (minVerdict !== "strong" && m.fit?.verdict === "good"));
 
-  const visible = useMemo(() => {
+  /** The jobs a set of filters leaves on the current tab; also counts for the All filters panel before it is applied. */
+  const matching = (f: JobFilters, fit: FitFilter) => {
     const q = query.trim().toLowerCase();
-    const list = matches.filter((m) => {
+    return matches.filter((m) => {
       const status = statuses[m.key];
       if (view === "review" && (status || m.appliedToRepost)) return false;
       if (view === "saved" && status !== "saved") return false;
-      if (fitFilter === "strong" && m.fit?.verdict !== "strong") return false;
-      if (fitFilter === "good" && m.fit?.verdict !== "strong" && m.fit?.verdict !== "good") return false;
+      if (fit === "strong" && m.fit?.verdict !== "strong") return false;
+      if (fit === "good" && m.fit?.verdict !== "strong" && m.fit?.verdict !== "good") return false;
       if (newOnly && !m.isNew) return false;
-      if (!passesFilters(m, filters)) return false;
+      if (!passesFilters(m, f)) return false;
       if (q && !`${m.title} ${m.company} ${m.locations.join(" ")}`.toLowerCase().includes(q)) return false;
       return true;
     });
-    if (sort === "newest") list.sort((a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? ""));
-    return list;
-  }, [matches, statuses, view, fitFilter, sort, query, newOnly, filters]);
+  };
+  const visible = matching(filters, fitFilter);
+  if (sort === "newest") visible.sort((a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? ""));
+  const filterCount = activeFilterCount(filters) + (fitFilter !== "any" ? 1 : 0);
 
   async function setStatus(m: MatchView, status: string, force = false) {
     setMessage(null);
@@ -247,6 +251,11 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply,
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={`${filterCount ? "pill-active" : "pill"} gap-1.5`} onClick={() => setAllOpen(true)}>
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          All filters
+          {filterCount > 0 && <span className="text-white/60">{filterCount}</span>}
+        </button>
         <FilterMenu label={filters.where.length ? filters.where.join(", ").slice(0, 24) : "Where"} active={filters.where.length > 0} icon={<MapPin className="h-3.5 w-3.5" />}>
           {() => (
             <div className="w-64">
@@ -292,19 +301,17 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply,
         <FilterMenu label={filters.workplaces.length ? filters.workplaces.join(", ") : "Workplace"} active={filters.workplaces.length > 0}>
           {() => WORKPLACES.map((w) => <MenuOption key={w} selected={filters.workplaces.includes(w)} onClick={() => setFilter("workplaces", toggle(filters.workplaces, w))}>{w}</MenuOption>)}
         </FilterMenu>
-        <FilterMenu label={filters.minPay ? `$${filters.minPay / 1000}K+` : "Pay"} active={filters.minPay > 0}>
+        <FilterMenu label={filters.minPay ? `$${filters.minPay / 1000}K+` : filters.payListed ? "Lists pay" : "Pay"} active={filters.minPay > 0 || filters.payListed}>
           {(close) => (
             <>
               {[0, 80_000, 100_000, 120_000, 150_000, 180_000, 200_000].map((n) => (
-                <MenuOption key={n} selected={filters.minPay === n} onClick={() => { setFilter("minPay", n); if (!n) close(); }}>
+                <MenuOption key={n} selected={filters.minPay === n} onClick={() => { setFilter("minPay", n); close(); }}>
                   {n ? `$${n / 1000}K or more` : "Any pay"}
                 </MenuOption>
               ))}
-              {filters.minPay > 0 && (
-                <div className="mt-1 border-t border-slate-100 pt-1">
-                  <MenuOption selected={filters.payListed} onClick={() => setFilter("payListed", !filters.payListed)}>Hide jobs that don&apos;t list pay</MenuOption>
-                </div>
-              )}
+              <div className="mt-1 border-t border-slate-100 pt-1">
+                <MenuOption selected={filters.payListed} onClick={() => setFilter("payListed", !filters.payListed)}>Hide jobs that don&apos;t list pay</MenuOption>
+              </div>
             </>
           )}
         </FilterMenu>
@@ -436,6 +443,22 @@ export function MatchList({ matches, needsSponsorship, minVerdict, canAutoApply,
         <div className="text-center">
           <button className="btn-secondary" onClick={() => setLimit((l) => l + PAGE)}>Show more ({visible.length - limit} left)</button>
         </div>
+      )}
+      {allOpen && (
+        <AllFilters
+          filters={filters}
+          fit={fitFilter}
+          places={places}
+          companies={companies}
+          count={(f, fit) => matching(f, fit).length}
+          onClose={() => setAllOpen(false)}
+          onApply={(f, fit) => {
+            setFilters(f);
+            setFitFilter(fit);
+            setLimit(PAGE);
+            setAllOpen(false);
+          }}
+        />
       )}
       {open && (
         <Details m={open} status={statuses[open.key]} onClose={() => setOpen(null)} onStatus={(s) => setStatus(open, s)} />

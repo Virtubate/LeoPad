@@ -35,9 +35,24 @@ export interface JobFilters {
   payListed: boolean;
   /** Only jobs known to sponsor visas. */
   sponsorsOnly: boolean;
+  /** Only titles containing one of these words or phrases. */
+  titleWords: string[];
+  /** Hide titles containing any of these. */
+  hideTitleWords: string[];
+  /** Only these companies. */
+  companies: string[];
+  /** Hide these companies. */
+  hideCompanies: string[];
+  /** Only jobs posted in the last this many days; null for any time. */
+  postedWithin: number | null;
 }
 
-export const NO_FILTERS: JobFilters = { where: [], levels: [], maxYears: null, workplaces: [], minPay: 0, yearsStated: false, payListed: false, sponsorsOnly: false };
+export const NO_FILTERS: JobFilters = {
+  where: [], levels: [], maxYears: null, workplaces: [], minPay: 0, yearsStated: false, payListed: false, sponsorsOnly: false,
+  titleWords: [], hideTitleWords: [], companies: [], hideCompanies: [], postedWithin: null,
+};
+
+export const POSTED_WITHIN = [1, 3, 7, 14, 30] as const;
 
 /** The Jobs page view the user left: filters, fit, sort, tab. Kept in a cookie so the page renders with it. */
 export interface SavedJobsView {
@@ -74,7 +89,7 @@ export function readJobsView(raw: string | undefined): SavedJobsView {
 /** Filters saved by an older version of the page, with anything missing or malformed reset. */
 export function readFilters(raw: unknown): JobFilters {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 30) : []);
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 60)).slice(0, 30) : []);
   return {
     where: strings(r.where),
     levels: strings(r.levels).filter((l): l is Level => (LEVELS as readonly string[]).includes(l)),
@@ -84,11 +99,18 @@ export function readFilters(raw: unknown): JobFilters {
     yearsStated: r.yearsStated === true,
     payListed: r.payListed === true,
     sponsorsOnly: r.sponsorsOnly === true,
+    titleWords: strings(r.titleWords),
+    hideTitleWords: strings(r.hideTitleWords),
+    companies: strings(r.companies),
+    hideCompanies: strings(r.hideCompanies),
+    postedWithin: (POSTED_WITHIN as readonly unknown[]).includes(r.postedWithin) ? (r.postedWithin as number) : null,
   };
 }
 
 export interface Filterable {
   title: string;
+  company: string;
+  postedAt: string | null;
   locations: string[];
   remote: boolean;
   years: number | null;
@@ -99,8 +121,18 @@ export interface Filterable {
 /**
  * Whether a job passes the Jobs page filters. Jobs that don't state years or pay are kept unless
  * `yearsStated` or `payListed` is on, as on most job boards, because many good postings leave them out.
+ * A job with no posting date doesn't pass "posted within", since it can't be shown to be recent.
  */
-export function passesFilters(job: Filterable, f: JobFilters): boolean {
+export function passesFilters(job: Filterable, f: JobFilters, now = Date.now()): boolean {
+  const title = job.title.toLowerCase();
+  const has = (words: string[]) => words.some((w) => title.includes(w.toLowerCase()));
+  if (f.titleWords.length && !has(f.titleWords)) return false;
+  if (has(f.hideTitleWords)) return false;
+  const company = job.company.toLowerCase();
+  const listed = (names: string[]) => names.some((n) => n.toLowerCase() === company);
+  if (f.companies.length && !listed(f.companies)) return false;
+  if (listed(f.hideCompanies)) return false;
+  if (f.postedWithin !== null && !(job.postedAt && now - new Date(job.postedAt).getTime() <= f.postedWithin * 86_400_000)) return false;
   if (f.where.length) {
     const text = job.locations.join(" ").toLowerCase();
     if (!f.where.some((w) => text.includes(w.toLowerCase()))) return false;
@@ -108,13 +140,24 @@ export function passesFilters(job: Filterable, f: JobFilters): boolean {
   if (f.levels.length && !f.levels.includes(jobLevel(job.title))) return false;
   if (f.maxYears !== null && (job.years === null ? f.yearsStated : job.years > f.maxYears)) return false;
   if (f.workplaces.length && !f.workplaces.includes(jobWorkplace(job.locations, job.remote))) return false;
-  if (f.minPay > 0 && (job.pay ? job.pay.max < f.minPay : f.payListed)) return false;
+  if (f.payListed && !job.pay) return false;
+  if (f.minPay > 0 && job.pay && job.pay.max < f.minPay) return false;
   if (f.sponsorsOnly && job.sponsorship !== "yes" && job.sponsorship !== "likely") return false;
   return true;
 }
 
 export function activeFilterCount(f: JobFilters): number {
-  return [f.where.length > 0, f.levels.length > 0, f.maxYears !== null, f.workplaces.length > 0, f.minPay > 0, f.sponsorsOnly].filter(Boolean).length;
+  return [
+    f.where.length > 0, f.levels.length > 0, f.maxYears !== null, f.workplaces.length > 0, f.minPay > 0 || f.payListed, f.sponsorsOnly,
+    f.titleWords.length > 0 || f.hideTitleWords.length > 0, f.companies.length > 0 || f.hideCompanies.length > 0, f.postedWithin !== null,
+  ].filter(Boolean).length;
+}
+
+/** The companies with the most jobs, for the Company filter. */
+export function topCompanies(jobs: { company: string }[], limit = 12): string[] {
+  const counts = new Map<string, number>();
+  for (const j of jobs) counts.set(j.company, (counts.get(j.company) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([c]) => c);
 }
 
 /** The most common cities or states among the jobs, for the Where menu. */

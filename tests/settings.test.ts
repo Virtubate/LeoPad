@@ -3,7 +3,7 @@ import { EMPTY_APPLICATION_PROFILE, missingAnswers } from "@/lib/profile/applica
 import { EMPTY_PROFILE } from "@/lib/profile/profile";
 import { toAddressOptions } from "@/lib/profile/address";
 import { contactFromResume } from "@/lib/profile/resume";
-import { fillFromResume, prefillApplication, salaryNumber, sectionOfMissing, syncSearchProfile } from "@/lib/profile/settings";
+import { fillFromReading, fillFromResume, prefillApplication, salaryNumber, sectionOfMissing, syncSearchProfile } from "@/lib/profile/settings";
 
 const app = () => structuredClone(EMPTY_APPLICATION_PROFILE);
 
@@ -55,11 +55,17 @@ describe("contactFromResume", () => {
       linkedin: "https://linkedin.com/in/rahul-m",
       github: "https://github.com/rahulm",
       website: "https://rahulm.com",
+      city: "San Diego",
+      state: "CA",
+      postalCode: "",
     });
+    expect(contactFromResume("JANE DOE\nSAN DIEGO, CA 92101 · jane@doe.com")).toMatchObject({ city: "San Diego", state: "CA", postalCode: "92101" });
+    // A skill after a comma isn't a home state.
+    expect(contactFromResume("Jane Doe\njane@doe.com\nSkills: Tableau, SQL, BI")).toMatchObject({ city: "", state: "" });
   });
 
   it("leaves fields empty when the resume doesn't have them", () => {
-    expect(contactFromResume("Jane Doe\njane@doe.com")).toEqual({ email: "jane@doe.com", phone: "", linkedin: "", github: "", website: "" });
+    expect(contactFromResume("Jane Doe\njane@doe.com")).toEqual({ email: "jane@doe.com", phone: "", linkedin: "", github: "", website: "", city: "", state: "", postalCode: "" });
   });
 });
 
@@ -71,10 +77,47 @@ describe("fillFromResume", () => {
       fullName: "Jane Q Doe",
       coreSkills: [],
       secondarySkills: [],
-      contact: { email: "jane@doe.com", phone: "6195550100", linkedin: "https://linkedin.com/in/jane", github: "", website: "" },
+      contact: { email: "jane@doe.com", phone: "6195550100", linkedin: "https://linkedin.com/in/jane", github: "", website: "", city: "Austin", state: "TX", postalCode: "" },
     });
-    expect(out.contact).toMatchObject({ firstName: "Jane", lastName: "Q Doe", email: "apply@gmail.com", phone: "6195550100" });
+    expect(out.contact).toMatchObject({ firstName: "Jane", lastName: "Q Doe", email: "apply@gmail.com", phone: "6195550100", city: "Austin", state: "TX" });
     expect(out.links.linkedin).toBe("https://linkedin.com/in/jane");
+  });
+});
+
+describe("fillFromReading", () => {
+  const reading = {
+    readAt: "2026-12-15T00:00:00.000Z",
+    location: "San Diego, CA",
+    background: {
+      ...EMPTY_APPLICATION_PROFILE.background,
+      currentTitle: "Senior Business Analyst",
+      currentEmployer: "Example Health",
+      currentStart: "July 2023",
+      yearsExperience: "5",
+      education: [{ school: "UC San Diego", degree: "MBA", field: "Business Analytics", startYear: "2018", endYear: "2020" }],
+    },
+  };
+
+  it("fills the job, years, education and home city the person hasn't typed", () => {
+    const out = fillFromReading(app(), reading);
+    expect(out.background).toMatchObject({ currentTitle: "Senior Business Analyst", currentEmployer: "Example Health", currentStart: "July 2023", yearsExperience: "5" });
+    expect(out.background.education[0].school).toBe("UC San Diego");
+    expect(out.contact).toMatchObject({ city: "San Diego", state: "CA" });
+  });
+
+  it("keeps what the person typed", () => {
+    const a = app();
+    a.background.currentTitle = "Product Owner";
+    a.background.education = [{ school: "SDSU", degree: "BS", field: "Math", startYear: "", endYear: "" }];
+    a.contact.city = "Austin";
+    a.contact.state = "TX";
+    const out = fillFromReading(a, reading);
+    expect(out.background.currentTitle).toBe("Product Owner");
+    expect(out.background.currentEmployer).toBe("Example Health");
+    expect(out.background.education[0].school).toBe("SDSU");
+    expect(out.contact).toMatchObject({ city: "Austin", state: "TX" });
+    // A location that isn't "City, ST" is left alone.
+    expect(fillFromReading(app(), { ...reading, location: "Remote" }).contact.city).toBe("");
   });
 });
 

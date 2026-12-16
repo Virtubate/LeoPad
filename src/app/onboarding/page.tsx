@@ -1,6 +1,8 @@
 import { requireUser } from "@/lib/core/auth";
 import { getApplicationProfile } from "@/lib/profile/application-store";
 import { getApplySettings } from "@/lib/apply/settings";
+import { sql } from "@/lib/core/db";
+import { getEmailAccount } from "@/lib/inbox/inbox";
 import { browserAvailable } from "@/lib/apply/browser";
 import { encryptionProblem } from "@/lib/core/crypto";
 import { EMPTY_PROFILE } from "@/lib/profile/profile";
@@ -11,13 +13,16 @@ import { Onboarding } from "@/components/Onboarding";
 export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ step?: string }> }) {
   const { step } = await searchParams;
   const user = await requireUser();
-  const [search, saved, settings, consented] = await Promise.all([
+  const [search, saved, settings, consented, email, [answers]] = await Promise.all([
     getProfile(user.id),
     encryptionProblem() ? null : getApplicationProfile(user.id),
     getApplySettings(user.id),
     hasAiConsent(user.id),
+    getEmailAccount(user.id),
+    sql<{ complete: boolean }>("select complete from application_profiles where user_id = $1", [user.id]),
   ]);
-  const isNew = !saved;
+  // Until every step has been answered, AI and auto-apply start ticked, also for someone who comes back to carry on.
+  const isNew = !answers?.complete;
   return (
     <Onboarding
       search={search?.profile ?? EMPTY_PROFILE}
@@ -27,6 +32,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       startAt={step}
       autoApply={{ enabled: settings.enabled || isNew, dailyLimit: isNew && !settings.limitLocked ? 5 : settings.dailyLimit, limitLocked: settings.limitLocked }}
       aiConsent={consented || isNew}
+      email={email}
     />
   );
 }

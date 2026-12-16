@@ -1,5 +1,5 @@
 import "server-only";
-import type { ApplicationProfile } from "./application-profile";
+import { EMPTY_APPLICATION_PROFILE, type ApplicationProfile } from "./application-profile";
 import { getApplicationProfile, saveApplicationProfile } from "./application-store";
 import { sql } from "@/lib/core/db";
 import { callOpenRouter, openRouterConfig } from "@/lib/ai/openrouter";
@@ -8,7 +8,7 @@ import { redactContact } from "@/lib/core/privacy";
 import { getProfile, hasAiConsent, saveProfile } from "./store";
 import { release, reserve } from "@/lib/core/quota";
 import { applyResumeProfile, buildResumeProfileMessages, parseResumeProfile, sanitizeResumeProfile, type ResumeProfile } from "./resume-profile";
-import { syncSearchProfile } from "./settings";
+import { syncSearchProfile, type ResumeReading } from "./settings";
 
 export async function getResumeProfile(userId: string): Promise<{ profile: ResumeProfile; readAt: string } | null> {
   const [row] = await sql<{ resume_profile: Record<string, unknown> | null; resume_profile_at: Date | null }>(
@@ -17,6 +17,17 @@ export async function getResumeProfile(userId: string): Promise<{ profile: Resum
   );
   if (!row?.resume_profile) return null;
   return { profile: sanitizeResumeProfile(row.resume_profile), readAt: new Date(row.resume_profile_at ?? Date.now()).toISOString() };
+}
+
+/** What the reading offers for the application answers, for onboarding to fill in; null until the resume has been read. */
+export async function resumeReading(userId: string): Promise<ResumeReading | null> {
+  const read = await getResumeProfile(userId);
+  if (!read) return null;
+  return {
+    readAt: read.readAt,
+    background: applyResumeProfile(structuredClone(EMPTY_APPLICATION_PROFILE), read.profile).background,
+    location: read.profile.location,
+  };
 }
 
 /**
