@@ -8,6 +8,7 @@ import type { ResumeSuggestions } from "@/lib/profile/resume";
 import { fillFromReading, fillFromResume, salaryNumber, type ResumeReading } from "@/lib/profile/settings";
 import type { SearchProfile } from "@/lib/core/types";
 import { AI_DISCLOSURE } from "./AiConsent";
+import { AddressCheckNote } from "./AddressCheckNote";
 import { AddressInput } from "./AddressInput";
 import { ApplicationEmail } from "./AutoApplySettings";
 import { TagInput } from "./TagInput";
@@ -327,7 +328,7 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
       done: () => !!app.contact.city && !!app.contact.state && !!app.contact.postalCode,
       body: () => (
         <div className="space-y-5">
-          <Field label="Street address">
+          <Field label="Street address" htmlFor="ob-address">
             <AddressInput
               id="ob-address"
               autoFocus
@@ -342,6 +343,10 @@ export function Onboarding(props: { search: SearchProfile; application: Applicat
             <Field label="State">{input("contact", "state", { placeholder: "CA" })}</Field>
             <Field label="ZIP">{input("contact", "postalCode")}</Field>
           </div>
+          <AddressCheckNote
+            address={app.contact}
+            onUse={(o) => setApp((prev) => ({ ...prev, contact: { ...prev.contact, addressLine1: o.addressLine1, city: o.city, state: o.state, postalCode: o.postalCode, country: o.country } }))}
+          />
         </div>
       ),
     },

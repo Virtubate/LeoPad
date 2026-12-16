@@ -20,6 +20,7 @@ export function AddressInput({
   const [options, setOptions] = useState<AddressOption[]>([]);
   const [active, setActive] = useState(0);
   const typed = useRef(false);
+  const box = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!typed.current || value.trim().length < 4) return setOptions([]);
@@ -27,6 +28,8 @@ export function AddressInput({
     const t = setTimeout(async () => {
       const resp = await fetch(`/api/address?q=${encodeURIComponent(value)}`, { signal: ctrl.signal }).catch(() => null);
       const data = resp?.ok ? await resp.json().catch(() => null) : null;
+      // Suggestions that arrive after the person moved to another field would cover it and never close.
+      if (document.activeElement !== box.current) return;
       setOptions(data?.options ?? []);
       setActive(0);
     }, 300);
@@ -45,6 +48,7 @@ export function AddressInput({
   return (
     <div className="relative">
       <input
+        ref={box}
         id={id}
         className="input"
         autoComplete="street-address"

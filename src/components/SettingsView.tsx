@@ -16,6 +16,7 @@ import type { ResumeSuggestions } from "@/lib/profile/resume";
 import { fillFromResume, SECTIONS, sectionOfMissing, type SectionId } from "@/lib/profile/settings";
 import type { SearchProfile } from "@/lib/core/types";
 import type { ResumeProfile } from "@/lib/profile/resume-profile";
+import { AddressCheckNote } from "./AddressCheckNote";
 import { AddressInput } from "./AddressInput";
 import { ResumeDetails } from "./ResumeDetails";
 import { TagInput } from "./TagInput";
@@ -267,6 +268,13 @@ export function SettingsView(props: {
                 {text("contact", "state", "State", { placeholder: "CA" })}
                 {text("contact", "postalCode", "ZIP code")}
               </Grid>
+              <AddressCheckNote
+                address={app.contact}
+                onUse={(o) => {
+                  dirty.current = true;
+                  setApp((prev) => ({ ...prev, contact: { ...prev.contact, addressLine1: o.addressLine1, city: o.city, state: o.state, postalCode: o.postalCode, country: o.country } }));
+                }}
+              />
               <Grid cols={3}>
                 {text("links", "linkedin", "LinkedIn", { placeholder: "https://www.linkedin.com/in/…" })}
                 {text("links", "website", "Website", { hint: "Optional." })}

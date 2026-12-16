@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_APPLICATION_PROFILE, missingAnswers } from "@/lib/profile/application-profile";
 import { EMPTY_PROFILE } from "@/lib/profile/profile";
-import { toAddressOptions } from "@/lib/profile/address";
+import { checkAddress, toAddressOptions } from "@/lib/profile/address";
 import { contactFromResume } from "@/lib/profile/resume";
 import { fillFromReading, fillFromResume, prefillApplication, salaryNumber, sectionOfMissing, syncSearchProfile } from "@/lib/profile/settings";
 
@@ -129,6 +129,35 @@ describe("toAddressOptions", () => {
     ]);
     expect(o).toEqual({ label: "7830 Stalmer St, San Diego, CA 92111, United States of America", addressLine1: "7830 Stalmer St", city: "San Diego", state: "CA", postalCode: "92111", country: "United States" });
     expect(toAddressOptions([{ formatted: "Somewhere" }])).toEqual([]);
+  });
+});
+
+describe("checkAddress", () => {
+  // What Geoapify's address search returned for these on the dev key.
+  const stalmer = { formatted: "7830 Stalmer Street, San Diego, CA 92111, United States of America", housenumber: "7830", street: "Stalmer Street", city: "San Diego", state: "California", state_code: "CA", postcode: "92111", country: "United States", country_code: "us" };
+  const sure = { confidence_street_level: 1, confidence_building_level: 1 };
+  const typed = { addressLine1: "7830 Stalmer St", city: "San Diego", state: "CA", postalCode: "92111" };
+
+  it("accepts an address that differs only in style, with or without a unit", () => {
+    expect(checkAddress(typed, { ...stalmer, rank: sure })).toEqual({ status: "match" });
+    expect(checkAddress({ addressLine1: "7830 stalmer street, Apt 4", city: "san diego", state: "California", postalCode: "92111-1234" }, { ...stalmer, rank: sure })).toEqual({ status: "match" });
+  });
+
+  it("offers the corrected version for a wrong ZIP or a misspelled street", () => {
+    const fixed = { status: "suggest", option: { label: "7830 Stalmer Street, San Diego, CA 92111", addressLine1: "7830 Stalmer Street", city: "San Diego", state: "CA", postalCode: "92111", country: "United States" } };
+    expect(checkAddress({ ...typed, postalCode: "92110" }, { ...stalmer, rank: sure })).toEqual(fixed);
+    expect(checkAddress({ ...typed, addressLine1: "7830 Stalmr St" }, { ...stalmer, rank: { confidence_street_level: 0.77, confidence_building_level: 0.77 } })).toEqual(fixed);
+  });
+
+  it("says so when only the street is known, and keeps the typed street line when correcting the ZIP", () => {
+    const noHouse = { ...stalmer, housenumber: "99999", rank: { confidence_street_level: 1, confidence_building_level: 0 } };
+    expect(checkAddress({ ...typed, addressLine1: "99999 Stalmer St" }, noHouse)).toEqual({ status: "street", street: "Stalmer Street" });
+    expect(checkAddress({ ...typed, addressLine1: "99999 Stalmer St", postalCode: "" }, noHouse)).toMatchObject({ status: "suggest", option: { addressLine1: "99999 Stalmer St", postalCode: "92111" } });
+  });
+
+  it("doesn't know an address when the service finds no street", () => {
+    expect(checkAddress(typed, undefined)).toEqual({ status: "unknown" });
+    expect(checkAddress(typed, { formatted: "Orange County, CA 90000, United States of America", state_code: "CA", postcode: "90000", country_code: "us" })).toEqual({ status: "unknown" });
   });
 });
 

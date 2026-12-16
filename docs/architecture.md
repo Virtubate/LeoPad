@@ -96,6 +96,8 @@ Onboarding asks for the AI's permission on its first step, with the resume, so t
 
 Applications go out with the connected inbox's address. `application-store.ts` puts that address in `contact.email` whenever the profile is read or saved (`withInboxEmail`), so an email typed by hand or read from the resume can't send a site's security code to an inbox LeoPad can't read. Settings and onboarding show the address read-only once an inbox is connected.
 
+Addresses: `AddressInput` suggests full addresses while typing (`GET /api/address?q=`). An address typed by hand is checked a moment after typing stops (`AddressCheckNote`, `GET /api/address?line1=&city=&state=&zip=`, `checkAddress` in `profile/address.ts`): it confirms the address, offers the corrected version ("Use this" or "Keep mine"), or says the house number or street wasn't found. It never blocks the step, because a new building may not be on the map yet, and it shows nothing when there is no Geoapify key or the call fails.
+
 Onboarding's `Field` takes `htmlFor` for a box of tags: inside a `<label>`, a click anywhere presses the first button in it, which removed the first tag.
 
 Place and company boxes suggest as you type (`core/words.ts`: `suggest`, by the start of a word), and the Where filter matches the same way.
