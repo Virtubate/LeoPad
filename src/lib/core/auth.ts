@@ -1,8 +1,9 @@
 import "server-only";
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { extraAdmin, isAdminRow } from "./access";
+import { extraAdmin, isAdminRow, memberOpen, sameCode } from "./access";
+import { decrypt } from "./crypto";
 import { sql } from "./db";
 import { hashPassword, verifyPassword } from "./password";
 
@@ -47,29 +48,50 @@ async function startSession(userId: string): Promise<void> {
 }
 
 /**
- * Sign-ups need INVITE_CODE. Without it sign-up is closed, except on a local dev server,
+ * The shared invite code (INVITE_CODE), for an account that has no personal one: the first
+ * account on a new copy. Without it such sign-ups are closed, except on a local dev server,
  * where the code is "local".
  */
 export function inviteCodeAccepted(code: unknown): boolean {
   const expected = process.env.INVITE_CODE?.trim() || (process.env.NODE_ENV === "development" ? "local" : "");
-  if (!expected || typeof code !== "string") return false;
-  const digest = (s: string) => createHash("sha256").update(s).digest();
-  return timingSafeEqual(digest(code.trim()), digest(expected));
+  return sameCode(code, expected);
 }
 
-/** True while the admin has this email on the access list and hasn't turned it off. A test copy's extra admin is always allowed. */
-async function hasAccess(email: string): Promise<boolean> {
-  if (email === extraAdmin()) return true;
-  const rows = await sql("select 1 from members where email = $1 and not disabled", [email]);
-  return rows.length > 0;
+const NOT_INVITED = "That email and invite code don't match an invitation. Use the email address you were invited with and the code from your invitation. If you already created your account, sign in instead.";
+const NOT_STARTED = "Your access to LeoPad hasn't started yet. Ask the person who invited you when it begins.";
+const ENDED = "Your access to LeoPad has ended. Ask the person who invited you.";
+
+interface Access {
+  disabled: boolean;
+  early: boolean;
+  ended: boolean;
+  invite_code: string | null;
 }
 
-/** Creates the account when the admin has put this email on the access list. `status` is the HTTP status for an error. */
-export async function signUp(email: string, password: string): Promise<{ error?: string; status?: number }> {
+/** The person's line on the access list, with where they stand in their access period. */
+async function accessFor(email: string): Promise<Access | null> {
+  const [row] = await sql<Access>(
+    `select disabled, coalesce(access_from > now(), false) as early, coalesce(access_until <= now(), false) as ended, invite_code
+     from members where email = $1`,
+    [email],
+  );
+  return row ?? null;
+}
+
+/**
+ * Creates the account when the admin has put this email on the access list and `code` is that
+ * person's own invite code. `status` is the HTTP status for an error.
+ */
+export async function signUp(email: string, password: string, code: unknown): Promise<{ error?: string; status?: number }> {
   const normalized = email.trim().toLowerCase();
-  if (!(await hasAccess(normalized))) {
-    return { error: "That email isn't on the invite list. Use the email address you were invited with.", status: 403 };
-  }
+  const access = await accessFor(normalized);
+  // A test copy's extra admin needs no line on the list, only the shared code.
+  const open = normalized === extraAdmin();
+  if (!open && (!access || access.disabled)) return { error: NOT_INVITED, status: 403 };
+  const personal = access?.invite_code ? decrypt(access.invite_code) : null;
+  if (!(personal ? sameCode(code, personal) : inviteCodeAccepted(code))) return { error: NOT_INVITED, status: 403 };
+  if (!open && access?.early) return { error: NOT_STARTED, status: 403 };
+  if (!open && access?.ended) return { error: ENDED, status: 403 };
   const existing = await sql("select 1 from users where email = $1", [normalized]);
   if (existing.length) return { error: "An account with that email already exists. Sign in instead.", status: 409 };
   const id = randomUUID();
@@ -78,8 +100,11 @@ export async function signUp(email: string, password: string): Promise<{ error?:
     normalized,
     await hashPassword(password),
   ]);
-  // Every account has its line on the access list, the admin's own included.
-  await sql("insert into members (email) values ($1) on conflict (email) do nothing", [normalized]);
+  // Every account has its line on the access list. An invite code is used up once the account exists.
+  await sql(
+    "insert into members (email) values ($1) on conflict (email) do update set invite_code = null, updated_at = now()",
+    [normalized],
+  );
   await startSession(id);
   return {};
 }
@@ -107,7 +132,12 @@ export async function signIn(email: string, password: string): Promise<{ error?:
     );
     return generic;
   }
-  if (!(await hasAccess(normalized))) return { error: "This account has been turned off. Ask the person who invited you." };
+  if (normalized !== extraAdmin()) {
+    const access = await accessFor(normalized);
+    if (!access || access.disabled) return { error: "This account has been turned off. Ask the person who invited you." };
+    if (access.early) return { error: NOT_STARTED };
+    if (access.ended) return { error: ENDED };
+  }
   await sql("update users set failed_logins = 0, locked_until = null where id = $1", [user.id]);
   await startSession(user.id);
   return {};
@@ -120,14 +150,14 @@ export async function signOut(): Promise<void> {
   store.delete(SESSION_COOKIE);
 }
 
-/** The signed-in user, while their email is still on the access list and not turned off. */
+/** The signed-in user, while their email is on the access list, not turned off, and inside its access period. */
 export async function currentUser(): Promise<User | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const [row] = await sql<User>(
     `select u.id, u.email, (u.email = $2 or coalesce(${isAdminRow("m", "$2")}, false)) as admin
      from sessions s join users u on u.id = s.user_id left join members m on m.email = u.email
-     where s.token_hash = $1 and s.expires_at > now() and (u.email = $2 or not m.disabled)`,
+     where s.token_hash = $1 and s.expires_at > now() and (u.email = $2 or ${memberOpen("m")})`,
     [hashToken(token), extraAdmin()],
   );
   return row ?? null;

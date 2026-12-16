@@ -4,9 +4,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson } from "@/lib/core/client";
 
-export function AuthForm() {
+/** `invite`: the email and code from an invite link, which opens the form on "Create account" with both filled in. */
+export function AuthForm({ invite }: { invite?: { email: string; code: string } }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup">(invite ? "signup" : "signin");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -49,7 +50,7 @@ export function AuthForm() {
       <form onSubmit={submit} className="space-y-4">
         <div>
           <label className="label" htmlFor="email">Email</label>
-          <input id="email" name="email" type="email" required autoComplete="email" className="input" />
+          <input id="email" name="email" type="email" required autoComplete="email" className="input" defaultValue={invite?.email} />
         </div>
         <div>
           <label className="label" htmlFor="password">Password</label>
@@ -67,8 +68,8 @@ export function AuthForm() {
         {mode === "signup" && (
           <div>
             <label className="label" htmlFor="inviteCode">Invite code</label>
-            <input id="inviteCode" name="inviteCode" required className="input" />
-            <p className="hint">LeoPad is invite-only for now. Sign up with the email address you were invited with and the code you were given.</p>
+            <input id="inviteCode" name="inviteCode" required className="input" autoComplete="off" defaultValue={invite?.code} />
+            <p className="hint">LeoPad is invite-only for now. Use the email address you were invited with and the code from your invitation.</p>
           </div>
         )}
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}

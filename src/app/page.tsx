@@ -2,8 +2,11 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/core/auth";
 import { AuthForm } from "@/components/AuthForm";
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ invite?: string; email?: string }> }) {
   if (await currentUser()) redirect("/dashboard");
+  // An invite link carries the person's email and code, so the form opens ready to create the account.
+  const { invite, email } = await searchParams;
+  const fromLink = typeof invite === "string" && typeof email === "string" ? { email: email.slice(0, 254), code: invite.slice(0, 40) } : undefined;
   return (
     <div className="grid items-center gap-12 py-6 md:grid-cols-[1.1fr_1fr]">
       <section>
@@ -32,7 +35,7 @@ export default async function Home() {
           ))}
         </ul>
       </section>
-      <AuthForm />
+      <AuthForm invite={fromLink} />
     </div>
   );
 }

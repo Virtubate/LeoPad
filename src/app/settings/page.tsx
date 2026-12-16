@@ -31,7 +31,7 @@ export default async function SettingsPage() {
     getApplySettings(user.id),
     hasAiConsent(user.id),
     getResumeProfile(user.id),
-    user.admin ? adminView() : null,
+    user.admin ? adminView(user) : null,
   ]);
   const applyBlocker = !browserAvailable()
     ? "The browser service isn't set up on this server yet."
