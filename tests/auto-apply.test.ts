@@ -14,6 +14,18 @@ import { isLive } from "@/lib/core/live";
 import { classifyEmail, extractCode, matchApplication } from "@/lib/inbox/classify";
 import { extractPdfText } from "@/lib/profile/resume";
 import { renderResumePdf } from "@/lib/documents/resume-pdf";
+import { contactLinks } from "@/lib/documents/contact-links";
+
+/** The addresses a PDF's clickable links open, in page order. */
+async function pdfLinks(data: Uint8Array): Promise<string[]> {
+  const { getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(data));
+  const links: string[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    for (const a of await (await pdf.getPage(n)).getAnnotations()) if (a.url) links.push(a.url);
+  }
+  return links;
+}
 
 describe("classifyEmail", () => {
   it("recognizes the replies a candidate gets", () => {
@@ -75,7 +87,7 @@ describe("auto-apply helpers", () => {
   it("renders a tailored resume as a PDF", async () => {
     const pdf = await renderResumePdf("Rahul M", {
       version: 2,
-      header: { name: "RAHUL M", tagline: "SYSTEMS | DATA", contact: "San Diego, CA | linkedin.com/in/rahul" },
+      header: { name: "RAHUL M", tagline: "SYSTEMS | DATA", contact: "San Diego, CA | (619) 555-0100 | rahul@example.com | linkedin.com/in/rahul" },
       sections: [
         { title: "Summary", paragraphs: ["Analyst with ERP experience — “quoted”."], entries: [], roles: [] },
         { title: "Skills", paragraphs: [], entries: [{ lead: "Data", text: "SQL, NetSuite", date: "", bullet: false }], roles: [] },
@@ -88,6 +100,30 @@ describe("auto-apply helpers", () => {
     });
     expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
     expect(await extractPdfText(pdf)).toContain("Did things");
+    // The email and LinkedIn address in the header open when clicked; the text an ATS reads is unchanged.
+    expect(await pdfLinks(pdf)).toEqual(["mailto:rahul@example.com", "https://linkedin.com/in/rahul"]);
+    const text = await extractPdfText(pdf);
+    expect(text).toContain("rahul@example.com");
+    expect(text).toContain("linkedin.com/in/rahul");
+  });
+
+  it("finds the email and web addresses in a contact line, whatever separates them", () => {
+    expect(contactLinks("San Diego, CA | (619) 555-0100")).toEqual([{ text: "San Diego, CA | (619) 555-0100" }]);
+    expect(contactLinks("ada.b+jobs@example.com • www.linkedin.com/in/ada-b/ • https://ada.example/cv (portfolio).")).toEqual([
+      { text: "ada.b+jobs@example.com", link: "mailto:ada.b+jobs@example.com" },
+      { text: " • " },
+      { text: "www.linkedin.com/in/ada-b/", link: "https://www.linkedin.com/in/ada-b/" },
+      { text: " • " },
+      { text: "https://ada.example/cv", link: "https://ada.example/cv" },
+      { text: " (portfolio)." },
+    ]);
+    expect(contactLinks("LinkedIn: linkedin.com/in/ada, GitHub: github.com/ada.")).toEqual([
+      { text: "LinkedIn: " },
+      { text: "linkedin.com/in/ada", link: "https://linkedin.com/in/ada" },
+      { text: ", GitHub: " },
+      { text: "github.com/ada", link: "https://github.com/ada" },
+      { text: "." },
+    ]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { pinFit } from "@/lib/apply/backlog";
 import { error, guard, readJson } from "@/lib/core/http";
 
-/** `{jobKey, pinned: true}` moves a queued job to the front; `pinned: false` puts it back in fit order. */
+/** `{jobKey, pinned: true}` moves a job to the front of the queue, out of On hold if it was there; `pinned: false` puts it back in fit order. */
 export async function POST(request: Request) {
   const auth = await guard(request);
   if ("response" in auth) return auth.response;

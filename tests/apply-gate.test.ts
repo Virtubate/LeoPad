@@ -355,6 +355,35 @@ describe("applying with an incomplete package", () => {
     expect(await recover.recoverFromHalt()).toEqual({ state: "none" });
     expect(await halted()).toBeNull();
   });
+
+  it("puts a job on hold back at the top of the queue when the person moves it, and holds it again if it fails again", async () => {
+    const queue = await import("@/lib/apply/queue");
+    const backlog = await import("@/lib/apply/backlog");
+    const [HELD, FIRST] = ["greenhouse:acme:held", "greenhouse:acme:first"];
+    for (const [key, score] of [[HELD, 70], [FIRST, 90]] as const) {
+      await db.sql(
+        `insert into jobs (key, source, board, company, external_id, title, url, apply_url, location, description)
+         values ($1, 'greenhouse', 'acme', $2, $1, 'Analyst', '', '', 'San Diego, CA', '')`,
+        [key, `Queue ${score}`],
+      );
+      await db.sql("insert into job_fits (user_id, job_key, score, verdict, summary, requirements, model) values ($1, $2, $3, 'good', '', '[]', 'test')", [userId, key, score]);
+    }
+    const fail = () =>
+      db.sql("insert into apply_attempts (id, user_id, job_key, mode, status, reason) values ($1, $2, $3, 'submit', 'failed', 'A captcha blocked the form.')", [randomUUID(), userId, HELD]);
+    const queued = async () => (await queue.upNext(userId, "good", 10)).map((j) => j.jobKey);
+
+    expect(await queued()).toEqual([FIRST, HELD]);
+    await fail();
+    expect(await queued()).toEqual([FIRST]);
+    expect(await backlog.pinFit(userId, HELD, true)).toBe(true);
+    expect(await queued()).toEqual([HELD, FIRST]);
+    await fail();
+    expect(await queued()).toEqual([FIRST]);
+    // Unpinned, the first failure counts again too.
+    await backlog.pinFit(userId, HELD, false);
+    expect(await queued()).toEqual([FIRST]);
+    await db.sql("delete from job_fits where user_id = $1 and job_key = any($2::text[])", [userId, [HELD, FIRST]]);
+  });
 });
 
 describe("the check on the filled form, before Submit", () => {

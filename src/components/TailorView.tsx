@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson, safeUrl } from "@/lib/core/client";
+import { contactLinks } from "@/lib/documents/contact-links";
 import type { ResumeEntry, TailoredDocument } from "@/lib/documents/tailor";
 import { ExternalLink } from "lucide-react";
 import { PostingKeywords } from "./ResumeChanges";
@@ -118,7 +119,17 @@ export function TailorView(props: {
               <header className="text-center">
                 <h2 className="text-2xl font-bold uppercase tracking-wide text-[#21386b]">{doc.header.name || props.fullName || "Your name"}</h2>
                 {doc.header.tagline && <p className="mt-1 text-xs font-semibold text-slate-500">{doc.header.tagline}</p>}
-                {doc.header.contact && <p className="mt-0.5 text-xs text-slate-700">{doc.header.contact}</p>}
+                {doc.header.contact && (
+                  <p className="mt-0.5 text-xs text-slate-700">
+                    {contactLinks(doc.header.contact).map((piece, i) =>
+                      piece.link ? (
+                        <a key={i} href={piece.link} target="_blank" rel="noopener noreferrer" className="text-[#055cbf] hover:underline">{piece.text}</a>
+                      ) : (
+                        piece.text
+                      ),
+                    )}
+                  </p>
+                )}
               </header>
               {doc.sections.map((section, i) => (
                 <Section key={i} title={section.title}>

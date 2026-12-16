@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument, rgb, type Color, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, PDFString, rgb, type Color, type PDFFont, type PDFPage } from "pdf-lib";
+import { contactLinks } from "./contact-links";
 import type { ResumeEntry, TailoredDocument } from "./tailor";
 
 const PAGE = { width: 612, height: 792, side: 40, top: 32, bottom: 36 };
@@ -21,6 +22,8 @@ interface Run {
   text: string;
   font: PDFFont;
   color?: Color;
+  /** Where a click on this text goes. */
+  link?: string;
 }
 
 /** Carlito has the same metrics as Calibri, so text sets the way it does in a Word resume. */
@@ -92,6 +95,7 @@ class Writer {
       if (i === 0 && opts.bullet) this.page.drawText("•", { x: left - 10, y: this.y, size, font: this.fonts.regular, color: TEXT });
       for (const r of line) {
         this.page.drawText(r.text, { x, y: this.y, size, font: r.font, color: r.color ?? TEXT });
+        if (r.link) this.link(r.link, x, r.font.widthOfTextAtSize(r.text.trimEnd(), size), size);
         x += r.font.widthOfTextAtSize(r.text, size);
       }
       if (i === 0 && opts.right) {
@@ -101,6 +105,19 @@ class Writer {
       }
     });
     this.y -= opts.after ?? 0;
+  }
+
+  /** Makes the text just drawn at `x` on the current line open `url` when clicked. The text itself is unchanged. */
+  private link(url: string, x: number, width: number, size: number) {
+    const { context } = this.doc;
+    // Brackets and backslashes would end the address early inside the PDF.
+    const uri = encodeURI(url).replace(/[()\\]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+    const annotation = context.obj({
+      Type: "Annot", Subtype: "Link", Border: [0, 0, 0],
+      Rect: [x, this.y - size * 0.25, x + width, this.y + size * 0.8],
+      A: { Type: "Action", S: "URI", URI: PDFString.of(uri) },
+    });
+    this.page.node.addAnnot(context.register(annotation));
   }
 
   heading(title: string) {
@@ -129,7 +146,7 @@ function header(w: Writer, doc: TailoredDocument, fallbackName: string, after: n
     const parts = doc.header.contact.split(/\s*\|\s*/);
     const runs = parts.flatMap((part, i): Run[] => [
       ...(i ? [{ text: "  |  ", font: regular, color: GREY }] : []),
-      { text: part, font: regular, color: /linkedin|github|https?:|www\./i.test(part) ? LINK : TEXT },
+      ...contactLinks(part).map((piece) => ({ text: piece.text, font: regular, color: piece.link ? LINK : TEXT, link: piece.link })),
     ]);
     w.write(runs, { size: 8.6, center: true, lead: 1.4 });
   }

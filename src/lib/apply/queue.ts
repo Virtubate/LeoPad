@@ -13,7 +13,8 @@ export async function nextJob(userId: string, minVerdict: string): Promise<strin
  * comes back after a few hours (one hour when a captcha stopped it), and after three days once it
  * has failed twice in a week (`HOLD`).
  * One held for answers comes back when the user answers a question or edits Settings, and every
- * six hours in case the form changed. Dry runs don't count.
+ * six hours in case the form changed. Dry runs don't count. Moving a job to the top ends its wait:
+ * only attempts made after the move hold it, so one that fails again waits again.
  */
 export async function upNext(
   userId: string,
@@ -31,6 +32,7 @@ export async function upNext(
        and (cardinality(coalesce(s.only_companies, '{}')) = 0 or exists (select 1 from unnest(s.only_companies) c where lower(j.company) = lower(c)))
        and (a.status is null or a.status = 'saved')
        and not exists (select 1 from apply_attempts t where t.user_id = f.user_id and t.job_key = f.job_key and t.mode = 'submit'
+                       and t.created_at > coalesce(f.pinned_at, 'epoch')
                        and ((t.status = 'skipped' and t.created_at > now() - make_interval(days => ${HOLD.skippedDays}))
                          or (t.status = 'failed' and t.created_at > now() - make_interval(hours => case when t.reason ilike '%captcha%' then ${HOLD.captchaHours} else ${HOLD.firstFailureHours} end))
                          or (t.status = 'failed' and t.created_at > now() - make_interval(days => ${HOLD.failedDays})

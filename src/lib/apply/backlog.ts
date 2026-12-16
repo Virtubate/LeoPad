@@ -131,7 +131,10 @@ export async function getBacklog(userId: string): Promise<Backlog> {
   };
 }
 
-/** Moves a fit to the front of the queue, or back to its place by score. */
+/**
+ * Moves a fit to the front of the queue, or back to its place by score. Moving a job that is on
+ * hold to the front also ends its hold (`upNext` only counts attempts made after the move).
+ */
 export async function pinFit(userId: string, jobKey: string, pinned: boolean): Promise<boolean> {
   const rows = await sql<{ job_key: string }>(
     "update job_fits set pinned_at = case when $3 then now() else null end where user_id = $1 and job_key = $2 returning job_key",

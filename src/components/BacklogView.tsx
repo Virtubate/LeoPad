@@ -90,6 +90,13 @@ export function BacklogView({ backlog: b, canApply }: { backlog: Backlog; canApp
       return result.ok ? null : result.error;
     });
 
+  /** Sends a job that is on hold back to the front of Up next, ahead of its wait. */
+  const retryNow = (item: BacklogItem) =>
+    act(item.jobKey, async () => {
+      const result = await postJson("/api/apply/queue", { jobKey: item.jobKey, pinned: true });
+      return result.ok ? `Moved ${item.title} at ${item.company} to the top of Up next.` : result.error;
+    });
+
   const setStatus = (item: BacklogItem, status: "skipped" | "applied" | "remove") =>
     act(item.jobKey, async () => {
       const result = await postJson("/api/applications", { jobKey: item.jobKey, status });
@@ -230,7 +237,7 @@ export function BacklogView({ backlog: b, canApply }: { backlog: Backlog; canApp
       <Section
         title="On hold"
         count={b.onHold.length}
-        note={b.onHold.length ? "Tried recently and didn't go through. LeoPad tries failed jobs again after 3 days and skipped ones after 7." : "Nothing on hold."}
+        note={b.onHold.length ? "Tried recently and didn't go through. LeoPad tries each one again by itself at the time shown. Move to top puts it at the front of Up next now." : "Nothing on hold."}
       >
         {b.onHold.map((item) => (
           <Row
@@ -241,6 +248,11 @@ export function BacklogView({ backlog: b, canApply }: { backlog: Backlog; canApp
                 {item.reason}
                 {item.retryAt && <span className="text-slate-400"> · tries again {when(item.retryAt)}</span>}
               </>
+            }
+            right={
+              <button className="btn-secondary px-3 py-1.5" disabled={busy !== null} onClick={() => retryNow(item)}>
+                Move to top
+              </button>
             }
           />
         ))}
