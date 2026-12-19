@@ -167,7 +167,7 @@ When a submission isn't confirmed, the reason names the fields the form marked w
 
 `npm run test:forms -- <jobKey> ...` fills live forms in a local browser with a made-up candidate and never submits. It needs no database or AI, and prints which questions the rules couldn't answer. Run it after changing an adapter.
 
-`/api/cron/run?task=discover` (`agent/pipeline.ts`) does what an open dashboard does, for every user with auto-apply on: refreshes stale boards, re-ranks matches and reviews the next top matches, within a time budget.
+`/api/cron/run?task=discover` (`agent/pipeline.ts`) does what an open dashboard does, for every user with auto-apply on: refreshes stale boards, re-ranks matches and reviews the next top matches, within a time budget. It spends at most half its time reading boards, and at most 300 boards a run (every board needs reading twice a day, about 150 an hour; all of them at once was turned away by the job site as too many requests). A board whose feed failed is due again in an hour. Then every user's matches are brought up to date, and only after that do reviews start, going round the users one batch at a time: each gets one batch, and someone whose queue holds less than a day of applications stays in for more until the time is up. Taking turns matters because one user short of good fits once used the whole run and the users after them were never reached.
 
 ## Questions by email
 

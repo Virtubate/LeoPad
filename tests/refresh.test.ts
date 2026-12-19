@@ -77,7 +77,11 @@ describe("refreshBatch", () => {
       throw new Error("The board's server kept answering that it was busy.");
     });
     expect(await saved()).toMatchObject({ "1": "Write SQL.", "2": "Write SQL." });
-    const [board] = await db.sql<{ last_error: string | null }>("select last_error from boards where slug = 'acme'");
+    const [board] = await db.sql<{ last_error: string | null; soon: boolean }>(
+      "select last_error, last_fetched_at < now() - interval '10 hours' and last_fetched_at > now() - interval '12 hours' as soon from boards where slug = 'acme'",
+    );
     expect(board.last_error).toContain("busy");
+    // Not due this minute, but within the hour rather than after a full round.
+    expect(board.soon).toBe(true);
   });
 });

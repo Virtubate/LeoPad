@@ -91,11 +91,11 @@ async function refreshBoard(source: SourceName, slug: string, name: string, unti
     return true;
   } catch (err) {
     const message = err instanceof Error ? err.message.slice(0, 300) : "fetch failed";
-    await sql("update boards set last_fetched_at = now(), last_error = $3 where source = $1 and slug = $2", [
-      source,
-      slug,
-      message,
-    ]);
+    // Due again in an hour, not a full round later: most failures are a busy server.
+    await sql(
+      "update boards set last_fetched_at = now() - make_interval(hours => $4), last_error = $3 where source = $1 and slug = $2",
+      [source, slug, message, STALE_HOURS - 1],
+    );
     return true;
   }
 }
