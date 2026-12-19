@@ -24,8 +24,8 @@ import { sendAdapter } from "@/lib/apply/forms";
 import { coverLetterPlaceOnSite } from "@/lib/apply/forms/places";
 import { PAUSED_SOURCES } from "./form-sources";
 import { conflictReason } from "./rules";
-import { EMPLOYER_LIMIT, type FillResult } from "@/lib/apply/forms/types";
-import { HOLD } from "./top";
+import type { FillResult } from "@/lib/apply/forms/types";
+import { companyRooms } from "./queue";
 
 /** A browser error in one line: what failed and, when Playwright says so, what it was waiting for. */
 function browserError(e: unknown): string {
@@ -102,15 +102,12 @@ export async function applyToJob(
     if (mode === "submit" && duplicate) return skip("You already applied to this role under another posting.");
     const conflict = conflictReason(job, profile, search?.needsSponsorship ?? false);
     if (conflict) return skip(conflict);
-    // An employer's cap on applications lasts weeks, so its other jobs aren't opened in the meantime.
-    // Only a refusal the employer itself gave counts (it has a browser session), not the skips that followed it.
-    const [capped] = mode === "submit" ? await sql<{ reason: string }>(
-      `select t.reason from apply_attempts t join jobs j on j.key = t.job_key
-       where t.user_id = $1 and lower(j.company) = lower($2) and t.mode = 'submit' and t.status = 'skipped' and t.browser_session is not null
-         and left(t.reason, $3) = $4 and t.created_at > now() - make_interval(days => $5) order by t.created_at desc limit 1`,
-      [userId, job.company, EMPLOYER_LIMIT.length, EMPLOYER_LIMIT, HOLD.employerLimitDays],
-    ) : [];
-    if (capped) return skip(capped.reason);
+    // An employer that turned this person down over its limit on applications isn't asked again until
+    // that limit resets, by auto-apply or by "Apply now": the answer is known, and asking costs a
+    // browser and a tailored resume. LeoPad's own limit per company is the queue's (`queueState`),
+    // so a person can still send one more with "Apply now".
+    const refused = mode === "submit" ? (await companyRooms(userId)).get(job.company.toLowerCase())?.refused : null;
+    if (refused) return skip(refused);
 
     const form = await adapter.questions(jobKey);
     if ("error" in form) return skip(form.error);

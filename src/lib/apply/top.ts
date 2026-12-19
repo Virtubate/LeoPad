@@ -8,7 +8,7 @@ export function queueDay(index: number, dailyLimit: number, roomToday: number): 
 }
 
 /** How long a job stays out of the queue after an attempt that didn't send it. */
-export const HOLD = { firstFailureHours: 6, captchaHours: 1, failedDays: 3, skippedDays: 7, employerLimitDays: 30 } as const;
+export const HOLD = { firstFailureHours: 6, captchaHours: 1, failedDays: 3, skippedDays: 7 } as const;
 
 /** A failure whose saved reason names a captcha. The queue's SQL makes the same test (`ilike '%captcha%'`). */
 const captchaStop = (reason: string | null | undefined) => /captcha/i.test(reason ?? "");

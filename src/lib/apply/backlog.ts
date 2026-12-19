@@ -1,7 +1,8 @@
 import "server-only";
 import { agentStatus } from "@/lib/agent/status";
 import { queueDay, retryAt } from "./top";
-import { upNext } from "./queue";
+import { COMPANY_CAP, companyWait } from "./company-cap";
+import { queueState } from "./queue";
 import { sql } from "@/lib/core/db";
 import { fitStatus } from "@/lib/matching/fits";
 import { formSource, PAUSED_SOURCES, TRIAL_REASON } from "./form-sources";
@@ -21,6 +22,11 @@ export interface BacklogItem {
   reason: string | null;
   /** When auto-apply tries it again (on hold only). */
   retryAt: string | null;
+  /**
+   * On hold for its company and not for itself. "cap": auto-apply's own limit per company, which
+   * "Apply now" may go past. "refused": the employer said the person reached its limit.
+   */
+  companyLimit?: "cap" | "refused";
   /** Days from today auto-apply should reach it (up next only); null when auto-apply is off. */
   day: number | null;
 }
@@ -30,6 +36,8 @@ export interface Backlog {
   pausedUntil: string | null;
   dailyLimit: number;
   sentToday: number;
+  /** The most auto-apply sends one company, and over how many days. */
+  companyCap: { count: number; days: number };
   queue: BacklogItem[];
   waiting: BacklogItem[];
   manual: BacklogItem[];
@@ -45,8 +53,8 @@ const SITE: Record<string, string> = { greenhouse: "Greenhouse", ashby: "Ashby",
 export async function getBacklog(userId: string): Promise<Backlog> {
   const status = await agentStatus(userId);
   const verdicts = status.minVerdict === "strong" ? ["strong"] : ["strong", "good"];
-  const [queued, rows, questions, fits] = await Promise.all([
-    upNext(userId, status.minVerdict, 500),
+  const [state, rows, questions, fits] = await Promise.all([
+    queueState(userId, status.minVerdict),
     sql<{
       job_key: string; title: string; company: string; source: string; url: string; apply_url: string; verdict: string;
       pinned: boolean; last_status: string | null; last_reason: string | null; last_at: Date | null; answers_at: Date; failures: number;
@@ -81,6 +89,7 @@ export async function getBacklog(userId: string): Promise<Backlog> {
     fitStatus(userId),
   ]);
 
+  const queued = state.queue.slice(0, 500);
   const byKey = new Map(rows.map((r) => [r.job_key, r]));
   const item = (r: (typeof rows)[number], extra: Partial<BacklogItem> = {}): BacklogItem => ({
     jobKey: r.job_key, title: r.title, company: r.company, source: r.source, url: r.apply_url || r.url, postingUrl: r.url || r.apply_url,
@@ -104,6 +113,13 @@ export async function getBacklog(userId: string): Promise<Backlog> {
     const at = r.last_at ? new Date(r.last_at) : null;
     if (!formSource(r.job_key)) {
       manual.push(item(r, { reason: (trial.includes(r.source) ? TRIAL_REASON : PAUSED_SOURCES[r.source]) ?? `LeoPad can't fill ${SITE[r.source] ?? r.source} forms yet.` }));
+    } else if (state.rooms.get(r.company.toLowerCase())?.refused) {
+      // Before anything the job's own attempts say: the employer's answer covers every job it has.
+      const room = state.rooms.get(r.company.toLowerCase())!;
+      onHold.push(item(r, { reason: companyWait(r.company, room, 0), retryAt: room.opensAt?.toISOString() ?? null, companyLimit: "refused" }));
+    } else if (state.waiting.has(r.job_key)) {
+      const { room, ahead } = state.waiting.get(r.job_key)!;
+      onHold.push(item(r, { reason: companyWait(r.company, room, ahead), retryAt: room.opensAt?.toISOString() ?? null, companyLimit: "cap" }));
     } else if (r.last_status === "failed" && r.failures >= 2 && /yourself/i.test(r.last_reason ?? "")) {
       // Blocked more than once: quicker for the user to send than to wait for the next try.
       manual.push(item(r, { reason: r.last_reason }));
@@ -121,6 +137,7 @@ export async function getBacklog(userId: string): Promise<Backlog> {
     pausedUntil: paused ? status.pausedUntil : null,
     dailyLimit: status.dailyLimit,
     sentToday: status.sentToday,
+    companyCap: COMPANY_CAP,
     queue,
     waiting,
     manual,

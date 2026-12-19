@@ -76,7 +76,10 @@ export function BacklogView({ backlog: b, canApply }: { backlog: Backlog; canApp
   }
 
   const applyNow = (item: BacklogItem) => {
-    if (!window.confirm(`Submit your application to ${item.title} at ${item.company} now? LeoPad fills in the form with your answers and sends it.`)) return;
+    const past = item.companyLimit === "cap"
+      ? `Auto-apply holds this one because it sends one company ${b.companyCap.count} applications every ${b.companyCap.days} days. ${item.company} may turn another one down. `
+      : "";
+    if (!window.confirm(`${past}Submit your application to ${item.title} at ${item.company} now? LeoPad fills in the form with your answers and sends it.`)) return;
     setMessage(`Applying to ${item.title} at ${item.company}… this takes about a minute.`);
     return act(item.jobKey, async () => {
       const result = await postJson<{ status: string; reason: string }>("/api/apply/job", { jobKey: item.jobKey, mode: "submit" });
@@ -237,7 +240,11 @@ export function BacklogView({ backlog: b, canApply }: { backlog: Backlog; canApp
       <Section
         title="On hold"
         count={b.onHold.length}
-        note={b.onHold.length ? "Tried recently and didn't go through. LeoPad tries each one again by itself at the time shown. Move to top puts it at the front of Up next now." : "Nothing on hold."}
+        note={
+          b.onHold.length
+            ? `Tried recently and didn't go through, or waiting on its company: auto-apply sends one company ${b.companyCap.count} applications every ${b.companyCap.days} days, best fits first. LeoPad tries each one again by itself at the time shown. Move to top puts a job at the front of Up next now.`
+            : "Nothing on hold."
+        }
       >
         {b.onHold.map((item) => (
           <Row
@@ -246,13 +253,22 @@ export function BacklogView({ backlog: b, canApply }: { backlog: Backlog; canApp
             detail={
               <>
                 {item.reason}
-                {item.retryAt && <span className="text-slate-400"> · tries again {when(item.retryAt)}</span>}
+                {item.retryAt && <span className="text-slate-400"> · {item.companyLimit ? "auto-apply can send again" : "tries again"} {when(item.retryAt)}</span>}
               </>
             }
             right={
-              <button className="btn-secondary px-3 py-1.5" disabled={busy !== null} onClick={() => retryNow(item)}>
-                Move to top
-              </button>
+              item.companyLimit === "cap" ? (
+                // Auto-apply's own limit: the person may still send this one.
+                canApply && (
+                  <button className="btn-secondary px-3 py-1.5" disabled={busy !== null} onClick={() => applyNow(item)}>
+                    {busy === item.jobKey ? "Applying…" : "Apply now"}
+                  </button>
+                )
+              ) : item.companyLimit === "refused" ? null : (
+                <button className="btn-secondary px-3 py-1.5" disabled={busy !== null} onClick={() => retryNow(item)}>
+                  Move to top
+                </button>
+              )
             }
           />
         ))}

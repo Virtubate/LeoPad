@@ -345,9 +345,99 @@ describe("applying with an incomplete package", () => {
     // Other employers aren't touched.
     expect((await send(elsewhere)).status).toBe("submitted");
 
-    // The hold ends 30 days after the employer's own refusal; the skips that followed don't extend it.
-    await db.sql("update apply_attempts set created_at = now() - interval '31 days' where user_id = $1 and job_key = $2", [userId, first]);
+    // The hold ends 60 days after the employer's own refusal; the skips that followed don't extend it.
+    await db.sql("update apply_attempts set created_at = now() - interval '59 days' where user_id = $1 and job_key = $2", [userId, first]);
+    expect((await send(second)).status).toBe("skipped");
+    await db.sql("update apply_attempts set created_at = now() - interval '61 days' where user_id = $1 and job_key = $2", [userId, first]);
     expect((await send(second)).status).toBe("submitted");
+  });
+
+  it("queues a company's two best fits and holds the rest, while Apply now still sends one", async () => {
+    const queue = await import("@/lib/apply/queue");
+    const keys = ["greenhouse:busy:1", "greenhouse:busy:2", "greenhouse:busy:3", "greenhouse:busy:4"];
+    const [best, second, third, fourth] = keys;
+    for (const [i, key] of keys.entries()) {
+      await db.sql(
+        `insert into jobs (key, source, board, company, external_id, title, url, apply_url, location, description)
+         values ($1, 'greenhouse', 'busy', $2, $1, $3, '', '', 'San Diego, CA', '')`,
+        [key, i === 1 ? "BUSY CO" : "Busy Co", ["Systems Analyst", "Data Planner", "Finance Manager", "Program Lead"][i]],
+      );
+      await db.sql("insert into job_fits (user_id, job_key, score, verdict, summary, requirements, model) values ($1, $2, $3, 'good', '', '[]', 'test')", [userId, key, 90 - i]);
+      const id = randomUUID();
+      await db.sql("insert into tailored_documents (id, user_id, job_key, focus_role, content, model) values ($1, $2, $3, 'Analyst', '{}', 'test')", [id, userId, key]);
+      tailoredIds.set(key, id);
+    }
+    const state = () => queue.queueState(userId, "good");
+    const queued = async () => (await state()).queue.map((j) => j.jobKey).filter((k) => keys.includes(k));
+    const sentAt = (key: string, daysAgo: number) =>
+      db.sql("update applications set applied_at = now() - make_interval(days => $3) where user_id = $1 and job_key = $2", [userId, key, daysAgo]);
+
+    // No application yet: the two best fits are queued, and the others wait behind them.
+    expect(await queued()).toEqual([best, second]);
+    expect((await state()).waiting.get(third)).toMatchObject({ ahead: 2, room: { room: 2, cap: 2, days: 60, sent: 0, opensAt: null } });
+    // A pinned job takes one of the two places.
+    await db.sql("update job_fits set pinned_at = now() where user_id = $1 and job_key = $2", [userId, fourth]);
+    expect(await queued()).toEqual([fourth, best]);
+    await db.sql("update job_fits set pinned_at = null where user_id = $1 and job_key = $2", [userId, fourth]);
+
+    // One sent: one place left. Two sent: none, until the older one is 60 days old.
+    expect((await send(best)).status).toBe("submitted");
+    expect(await queued()).toEqual([second]);
+    expect((await send(second)).status).toBe("submitted");
+    expect(await queued()).toEqual([]);
+    expect((await state()).waiting.get(third)?.room).toMatchObject({ room: 0, sent: 2, refused: null });
+    expect(await queue.nextJob(userId, "good")).not.toBe(third);
+    await sentAt(best, 61);
+    expect(await queued()).toEqual([third]);
+    await sentAt(best, 0);
+
+    // The limit is auto-apply's: the person can still send a third with Apply now.
+    expect(await queued()).toEqual([]);
+    expect((await send(third)).status).toBe("submitted");
+    expect(await queued()).toEqual([]);
+    await db.sql("delete from job_fits where user_id = $1 and job_key = any($2::text[])", [userId, keys]);
+  });
+
+  it("learns an employer's own limit from its refusal, whenever the refusal was saved", async () => {
+    const queue = await import("@/lib/apply/queue");
+    const keys = ["greenhouse:strict:1", "greenhouse:strict:2", "greenhouse:strict:3"];
+    const [taken, refusedJob, other] = keys;
+    for (const [i, key] of keys.entries()) {
+      await db.sql(
+        `insert into jobs (key, source, board, company, external_id, title, url, apply_url, location, description)
+         values ($1, 'greenhouse', 'strict', 'Strict Co', $1, $2, '', '', 'San Diego, CA', '')`,
+        [key, ["Systems Analyst", "Data Planner", "Finance Manager"][i]],
+      );
+      await db.sql("insert into job_fits (user_id, job_key, score, verdict, summary, requirements, model) values ($1, $2, $3, 'good', '', '[]', 'test')", [userId, key, 80 - i]);
+      const id = randomUUID();
+      await db.sql("insert into tailored_documents (id, user_id, job_key, focus_role, content, model) values ($1, $2, $3, 'Analyst', '{}', 'test')", [id, userId, key]);
+      tailoredIds.set(key, id);
+    }
+    const room = async () => (await queue.companyRooms(userId)).get("strict co");
+    const queued = async () => (await queue.queueState(userId, "good")).queue.map((j) => j.jobKey).filter((k) => keys.includes(k));
+
+    expect((await send(taken)).status).toBe("submitted");
+    // Saved before the wording was known as a limit: a failure with the employer's words in it.
+    const said = "Thank you for your interest in opportunities at Strict Co! To ensure a fair and focused hiring process, we limit the number of applications so our team can give each one";
+    await db.sql(
+      "insert into apply_attempts (id, user_id, job_key, mode, status, reason, browser_session) values ($1, $2, $3, 'submit', 'failed', $4, 'session')",
+      [randomUUID(), userId, refusedJob, `Ashby didn't take the application. It said: "${said}" Apply to this one yourself.`],
+    );
+    // It took one and refused the next: one per period from now on, and nothing until a period has passed since the refusal.
+    expect(await room()).toMatchObject({ room: 0, cap: 1, days: 60, sent: 1 });
+    expect((await room())?.refused).toContain("reached that limit");
+    expect(await queued()).toEqual([]);
+    // Apply now doesn't open a browser for an employer that already said no.
+    fake.browserOpened = 0;
+    expect(await send(other)).toMatchObject({ status: "skipped", reason: (await room())?.refused });
+    expect(fake.browserOpened).toBe(0);
+
+    // A period later the employer is open again, for one application.
+    await db.sql("update apply_attempts set created_at = now() - interval '61 days' where user_id = $1 and job_key = any($2::text[])", [userId, keys]);
+    await db.sql("update applications set applied_at = now() - interval '63 days' where user_id = $1 and job_key = $2", [userId, taken]);
+    expect(await room()).toMatchObject({ room: 1, cap: 1, refused: null });
+    expect(await queued()).toEqual([refusedJob]);
+    await db.sql("delete from job_fits where user_id = $1 and job_key = any($2::text[])", [userId, keys]);
   });
 
   it("clears a pause that has no record behind it, since nothing else would", async () => {
