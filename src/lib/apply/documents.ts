@@ -25,6 +25,8 @@ export interface NoDocuments {
  * own allowance only guards against a runaway loop. The smaller one in LIMITS is for the Tailor page.
  */
 const AUTO_TAILOR_CEILING = 80;
+/** Time a second tailoring and the form after it need: the AI call may take 115 seconds, the browser about 70. */
+const SECOND_TRY_MS = 185_000;
 /** How long a tailored version is used again for the same job, as long as the profile hasn't changed since. */
 const REUSE_DAYS = 14;
 
@@ -45,9 +47,10 @@ async function savedTailoring(userId: string, jobKey: string): Promise<{ id: str
  * What to upload for a job. With tailoring on: the tailored resume and cover letter, made once per
  * job and used again by later tries, or the reason there isn't one. LeoPad never falls back to the
  * plain resume then, since that sends a weaker application than the user asked for. With tailoring
- * off: the uploaded resume. Null when the uploaded PDF is missing.
+ * off: the uploaded resume. Null when the uploaded PDF is missing. `deadline` is when the caller's
+ * time runs out (epoch ms): a tailoring the checks threw away is asked for once more when it leaves room.
  */
-export async function documentsFor(userId: string, job: JobRow, tailor: boolean, focusRole: string): Promise<Documents | NoDocuments | null> {
+export async function documentsFor(userId: string, job: JobRow, tailor: boolean, focusRole: string, deadline?: number): Promise<Documents | NoDocuments | null> {
   const [row] = await sql<{ resume_pdf: Buffer | null; data: { fullName?: string } }>(
     "select resume_pdf, data from profiles where user_id = $1",
     [userId],
@@ -59,7 +62,12 @@ export async function documentsFor(userId: string, job: JobRow, tailor: boolean,
   }
   let tailored = await savedTailoring(userId, job.key);
   if (!tailored) {
-    const result = await tailorForJob(userId, job.key, focusRole, AUTO_TAILOR_CEILING);
+    let result = await tailorForJob(userId, job.key, focusRole, AUTO_TAILOR_CEILING);
+    // Status 502 is a reply that couldn't be used (about one in seven stray too far from the resume).
+    // That is chance, not the job, so it is asked for again rather than costing the job its turn.
+    if (!result.ok && result.status === 502 && deadline !== undefined && Date.now() + SECOND_TRY_MS < deadline) {
+      result = await tailorForJob(userId, job.key, focusRole, AUTO_TAILOR_CEILING);
+    }
     if (!result.ok) return { error: result.error, forUser: result.status !== 502 && result.status !== 404 };
     // Read back, not assumed: the checklist compares this with the job being applied to.
     const [made] = await sql<{ job_key: string }>("select job_key from tailored_documents where id = $1 and user_id = $2", [result.id, userId]);

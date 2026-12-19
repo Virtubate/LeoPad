@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_APPLICATION_PROFILE } from "@/lib/profile/application-profile";
 import { conflictReason, workModeOf } from "@/lib/apply/rules";
 import { greenhouseIds } from "@/lib/apply/forms/greenhouse";
-import { ashbyIds } from "@/lib/apply/forms/ashby";
+import { ashbyIds, isEmployerLimit } from "@/lib/apply/forms/ashby";
 import { cardQuestions } from "@/lib/apply/forms/lever";
 import { queueDay, retryAt, validTimeZone } from "@/lib/apply/top";
 import { formSource } from "@/lib/apply/form-sources";
@@ -79,6 +79,13 @@ describe("conflictReason", () => {
 });
 
 describe("auto-apply helpers", () => {
+  it("tells an employer's cap on applications from other refusals", () => {
+    expect(isEmployerLimit("Thank you for considering Ramp! You have reached your application limit. To ensure the best possible candidate experience, we limit applications to our Product department a total of 2 over a span of 60 days.")).toBe(true);
+    expect(isEmployerLimit("To ensure a fair and focused hiring process, we limit the number of applications so our team can give each one the thoughtful consideration it deserves. If you’ve reached this limit, we encourage you to revisit our open roles in the future.")).toBe(true);
+    expect(isEmployerLimit("There was a problem verifying this submission with CAPTCHA. Please try turning off your ad blocker or try again later.")).toBe(false);
+    expect(isEmployerLimit("Something went wrong. Please try again.")).toBe(false);
+  });
+
   it("parses Greenhouse job keys", () => {
     expect(greenhouseIds("greenhouse:verkada:5116424007")).toEqual({ board: "verkada", id: "5116424007" });
     expect(greenhouseIds("lever:acme:1")).toBeNull();

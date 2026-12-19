@@ -188,7 +188,8 @@ export interface Filtered {
   reason: string;
 }
 
-export function rankJobs(jobs: Job[], profile: SearchProfile, now: Date = new Date()) {
+/** Scores each job for this person and drops the ones their filters rule out. Postings of the same role are not merged yet. */
+export function scoreJobs(jobs: Job[], profile: SearchProfile, now: Date = new Date()) {
   const matches: Match[] = [];
   const filtered: Filtered[] = [];
   for (const job of jobs) {
@@ -212,6 +213,11 @@ export function rankJobs(jobs: Job[], profile: SearchProfile, now: Date = new Da
     }
     matches.push(match);
   }
+  return { matches, filtered };
+}
+
+export function rankJobs(jobs: Job[], profile: SearchProfile, now: Date = new Date()) {
+  const { matches, filtered } = scoreJobs(jobs, profile, now);
   const merged = mergeDuplicatePostings(matches);
   merged.sort((a, b) => b.score - a.score);
   return { matches: merged, filtered };

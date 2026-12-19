@@ -1,11 +1,19 @@
 import "server-only";
 import { sql } from "@/lib/core/db";
-import { filterReason, rankJobs, roleKey } from "./match";
+import { filterReason, mergeDuplicatePostings, roleKey, scoreJobs } from "./match";
 import { salaryRange } from "@/lib/jobs/salary";
 import type { Requirement, Verdict } from "./fit";
-import type { Job, SearchProfile, Sponsorship } from "@/lib/core/types";
+import type { Job, Match, SearchProfile, Sponsorship } from "@/lib/core/types";
 
-const MAX_STORED_MATCHES = 1000;
+/** How many matches the Jobs page lists, best first. Good fits and jobs already acted on are listed whatever their rank. */
+const MAX_LISTED_MATCHES = 1000;
+/** A person's matches are rebuilt from every open job this often; in between, only new jobs are scored. */
+const REBUILD_HOURS = 24;
+/** How far before the last run "new" starts, so a job saved while that run was reading isn't missed. */
+const OVERLAP_MINUTES = 10;
+const SAVE_CHUNK = 1000;
+/** What scoring reads. Named, so a column added to `jobs` later isn't fetched for every job. */
+const JOB_COLUMNS = "key, source, board, company, external_id, title, url, apply_url, location, description, remote, department, posted_at, compensation";
 const NEW_DAYS = 3;
 const LOAD_CHUNK = 500;
 
@@ -26,6 +34,8 @@ interface JobRow {
   compensation: string;
 }
 
+type Candidate = { key: string; title: string; location: string; remote: boolean };
+
 function toJob(row: JobRow): Job {
   return {
     key: row.key,
@@ -45,21 +55,58 @@ function toJob(row: JobRow): Job {
   };
 }
 
-export async function computeMatches(userId: string, profile: SearchProfile): Promise<void> {
-  const candidates = await sql<{ key: string; title: string; location: string; remote: boolean }>(
-    "select key, title, location, remote from jobs where active",
-  );
-  const keys = candidates.filter((c) => filterReason(c, profile) === null).map((c) => c.key);
-  const jobs: Job[] = [];
-  for (let i = 0; i < keys.length; i += LOAD_CHUNK) {
-    const rows = await sql<JobRow>("select * from jobs where key = any($1::text[])", [keys.slice(i, i + LOAD_CHUNK)]);
-    jobs.push(...rows.map(toJob));
-  }
-  const { matches } = rankJobs(jobs, profile);
-  const top = matches.slice(0, MAX_STORED_MATCHES);
+/** How the caller wants the matches brought up to date. */
+export interface ComputeOptions {
+  /** True for the scheduled run, which also does the daily rebuild. A page someone is waiting on leaves that out. */
+  routine?: boolean;
+}
 
-  await sql("delete from matches where user_id = $1", [userId]);
-  if (top.length) {
+/**
+ * Brings a person's matches up to date. A rebuild scores every open job and replaces the list; it
+ * runs when there is no list yet, when the profile changed, and once a day from the scheduled run
+ * (a posting's age and edits move its score). Any other time only jobs first seen since the last
+ * run are scored and added, and closed jobs are taken out, so the hourly run reads a few new
+ * descriptions instead of all of them.
+ *
+ * Every match is stored, not only the best ones: the AI review works down the list by score, and a
+ * list cut off at the top once filled up with jobs already judged and let nothing new through.
+ */
+export async function computeMatches(userId: string, profile: SearchProfile, options: ComputeOptions = {}): Promise<void> {
+  const [run] = await sql<{ since: Date | null; rebuild: boolean; due: boolean }>(
+    `select r.computed_at - make_interval(mins => $2) as since,
+            r.full_at is null or r.full_at < coalesce((select updated_at from profiles where user_id = $1), 'epoch') as rebuild,
+            r.full_at < now() - make_interval(hours => $3) as due
+     from match_runs r where r.user_id = $1`,
+    [userId, OVERLAP_MINUTES, REBUILD_HOURS],
+  );
+  const rebuild = !run || run.rebuild || (options.routine === true && run.due);
+
+  const candidates = rebuild
+    ? await sql<Candidate>("select key, title, location, remote from jobs where active")
+    : await sql<Candidate>("select key, title, location, remote from jobs where active and first_seen_at > $1", [run.since]);
+  const keys = candidates.filter((c) => filterReason(c, profile) === null).map((c) => c.key);
+  const scored: Match[] = [];
+  for (let i = 0; i < keys.length; i += LOAD_CHUNK) {
+    const rows = await sql<JobRow>(`select ${JOB_COLUMNS} from jobs where key = any($1::text[])`, [keys.slice(i, i + LOAD_CHUNK)]);
+    // The description is only needed for the score; holding every one until the end took hundreds of megabytes.
+    for (const m of scoreJobs(rows.map(toJob), profile).matches) scored.push({ ...m, job: { ...m.job, description: "" } });
+  }
+  let matches = mergeDuplicatePostings(scored);
+
+  if (rebuild) {
+    await sql("delete from matches where user_id = $1 and not (job_key = any($2::text[]))", [userId, matches.map((m) => m.job.key)]);
+  } else {
+    await sql("delete from matches m using jobs j where m.user_id = $1 and j.key = m.job_key and not j.active", [userId]);
+    // Another posting of a role already on the list waits for the rebuild, which merges the two.
+    const listed = await sql<{ job_key: string; company: string; title: string }>(
+      "select m.job_key, j.company, j.title from matches m join jobs j on j.key = m.job_key where m.user_id = $1",
+      [userId],
+    );
+    const roles = new Map(listed.map((l) => [roleKey(l.company, l.title), l.job_key]));
+    matches = matches.filter((m) => (roles.get(roleKey(m.job.company, m.job.title)) ?? m.job.key) === m.job.key);
+  }
+  for (let i = 0; i < matches.length; i += SAVE_CHUNK) {
+    const chunk = matches.slice(i, i + SAVE_CHUNK);
     await sql(
       `insert into matches (user_id, job_key, score, title_score, skill_score, seniority_score,
                             matched_skills, sponsorship, notes, locations, posting_count)
@@ -67,27 +114,36 @@ export async function computeMatches(userId: string, profile: SearchProfile): Pr
               string_to_array(locs, '|'), pc
        from unnest($2::text[], $3::real[], $4::real[], $5::real[], $6::real[], $7::text[], $8::text[],
                    $9::text[], $10::text[], $11::int[])
-         as t(key, score, ts, ss, sen, skills, sp, nt, locs, pc)`,
+         as t(key, score, ts, ss, sen, skills, sp, nt, locs, pc)
+       on conflict (user_id, job_key) do update set
+         score = excluded.score, title_score = excluded.title_score, skill_score = excluded.skill_score,
+         seniority_score = excluded.seniority_score, matched_skills = excluded.matched_skills,
+         sponsorship = excluded.sponsorship, notes = excluded.notes, locations = excluded.locations,
+         posting_count = excluded.posting_count`,
       [
         userId,
-        top.map((m) => m.job.key),
-        top.map((m) => m.score),
-        top.map((m) => m.titleScore),
-        top.map((m) => m.skillScore),
-        top.map((m) => m.seniorityScore),
-        top.map((m) => m.matchedSkills.map(stripPipes).join("|")),
-        top.map((m) => m.sponsorship),
-        top.map((m) => m.notes.map(stripPipes).join("|")),
-        top.map((m) => m.locations.map(stripPipes).join("|")),
-        top.map((m) => m.postingCount),
+        chunk.map((m) => m.job.key),
+        chunk.map((m) => m.score),
+        chunk.map((m) => m.titleScore),
+        chunk.map((m) => m.skillScore),
+        chunk.map((m) => m.seniorityScore),
+        chunk.map((m) => m.matchedSkills.map(stripPipes).join("|")),
+        chunk.map((m) => m.sponsorship),
+        chunk.map((m) => m.notes.map(stripPipes).join("|")),
+        chunk.map((m) => m.locations.map(stripPipes).join("|")),
+        chunk.map((m) => m.postingCount),
       ],
     );
   }
-  await sql(
-    `insert into match_runs (user_id, computed_at, jobs_considered, filtered_count) values ($1, now(), $2, $3)
-     on conflict (user_id) do update set computed_at = now(), jobs_considered = $2, filtered_count = $3`,
-    [userId, candidates.length, candidates.length - matches.length],
-  );
+  if (rebuild) {
+    await sql(
+      `insert into match_runs (user_id, computed_at, full_at, jobs_considered, filtered_count) values ($1, now(), now(), $2, $3)
+       on conflict (user_id) do update set computed_at = now(), full_at = now(), jobs_considered = $2, filtered_count = $3`,
+      [userId, candidates.length, candidates.length - matches.length],
+    );
+  } else {
+    await sql("update match_runs set computed_at = now() where user_id = $1", [userId]);
+  }
 }
 
 function stripPipes(s: string): string {
@@ -145,13 +201,13 @@ export async function listMatches(userId: string): Promise<MatchView[]> {
             (select min(x[1]::int) from regexp_matches(left(j.description, 20000),
                '(\\d{1,2})\\s*\\+?\\s*(?:-\\s*\\d{1,2}\\s*)?\\+?\\s*years?\\s+(?:of\\s+)?(?:[a-z-]+\\s+){0,3}experience', 'gi') x
              where x[1]::int between 1 and 20) as years
-     from matches m
+     from (select x.*, row_number() over (order by x.score desc) as rank from matches x where x.user_id = $1) m
      join jobs j on j.key = m.job_key and j.active
      left join applications a on a.user_id = m.user_id and a.job_key = m.job_key
      left join job_fits f on f.user_id = m.user_id and f.job_key = m.job_key
-     where m.user_id = $1
+     where m.rank <= $2 or f.verdict in ('good', 'strong') or a.status is not null
      order by coalesce(f.score, m.score) desc, m.score desc`,
-    [userId],
+    [userId, MAX_LISTED_MATCHES],
   );
   const applied = await sql<{ role_key: string; job_key: string; applied_at: Date | null }>(
     "select role_key, job_key, applied_at from applications where user_id = $1 and applied_at is not null",

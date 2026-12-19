@@ -132,7 +132,7 @@ export async function applyToJob(
     const wantsTailoring = options.tailor ?? profile.documents.tailorResume;
     // A cover letter is written with the tailored resume, so it can only be asked for with tailoring on.
     const wantsCoverLetter = wantsTailoring && profile.documents.coverLetter;
-    const docs = await documentsFor(userId, job, wantsTailoring, focusRole);
+    const docs = await documentsFor(userId, job, wantsTailoring, focusRole, deadline);
     if (!docs) return blocked("Upload your resume again in Settings so LeoPad has the PDF.");
     if ("error" in docs) {
       const reason = `LeoPad couldn't tailor your resume for this job, and it doesn't send the plain one while tailoring is on. ${docs.error}`;

@@ -60,8 +60,11 @@ export async function tailorForJob(userId: string, jobKey: string, focusRole: st
       console.error("tailoring failed:", e instanceof Error ? e.message : e);
       doc = null;
     }
-    const checked = doc && checkWording(doc, resumeText);
+    const tally = { kept: 0, removed: 0 };
+    const checked = doc && checkWording(doc, resumeText, tally);
     if (!checked) {
+      // Counts only, so the next one thrown away can be told from a job that always fails.
+      if (doc) console.error(`tailoring thrown away for ${jobKey}: ${tally.removed} lines weren't the resume's words, ${tally.kept} were`);
       await release(userId, "tailor", 1);
       return fail(outOfCredits ? 402 : 502, doc ? "The AI changed too much of your resume, so LeoPad didn't use it. Try again." : failure);
     }

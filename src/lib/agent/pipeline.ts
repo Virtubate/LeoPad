@@ -42,7 +42,7 @@ export async function discover(budgetMs: number): Promise<DiscoverResult> {
     const saved = await getProfile(userId);
     if (!isProfileReady(saved?.profile ?? null)) continue;
     if (await matchesAreStale(userId)) {
-      await computeMatches(userId, saved!.profile);
+      await computeMatches(userId, saved!.profile, { routine: true });
       result.usersRanked++;
     }
     // One batch normally; while the queue holds less than a day of applications, keep reviewing

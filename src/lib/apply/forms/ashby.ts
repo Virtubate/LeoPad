@@ -98,8 +98,14 @@ const CONFIRMED = /thank(s| you) for applying|application (was |has been )?(succ
 const REJECTED = /flagged as (possible )?spam|couldn.?t submit|could not (be )?submit/i;
 /** What Ashby says when it turned the form down over its captcha, and so took nothing. */
 const CAPTCHA_REFUSED = /verifying this submission with CAPTCHA|flagged as (possible )?spam/i;
-/** What an employer's cap on applications reads like ("You have reached your application limit … we limit applications to …"). */
-const LIMIT = /application limit|limit(s|ed)? applications/i;
+/**
+ * Whether Ashby's refusal is an employer's cap on applications. Each employer writes its own:
+ * "You have reached your application limit … we limit applications to …" (Ramp), "we limit the
+ * number of applications … If you've reached this limit" (Decagon).
+ */
+export function isEmployerLimit(said: string): boolean {
+  return /application limit|limit(s|ed)? (the number of )?applications|reached (this|the|your|our) limit/i.test(said);
+}
 
 /** Ashby's own words for why it didn't take the form, without the heading. Empty when the page doesn't say. */
 async function refusal(page: Page): Promise<string> {
@@ -217,7 +223,7 @@ async function fillAshby(page: Page, jobKey: string, ctx: FillContext): Promise<
   if (outcome === "captcha") return done("failed", "Ashby showed a picture captcha the automated browser couldn't pass. Apply to this one yourself.", true);
   if (outcome === "rejected") {
     const said = await refusal(page);
-    if (LIMIT.test(said)) return { ...(await done("failed", `${EMPLOYER_LIMIT} Ashby showed: "${said}"`)), employerLimit: true };
+    if (isEmployerLimit(said)) return { ...(await done("failed", `${EMPLOYER_LIMIT} Ashby showed: "${said}"`)), employerLimit: true };
     // Ashby said it turned the form down over the captcha, so nothing was sent and a fresh browser may try again.
     if (CAPTCHA_REFUSED.test(said)) {
       return done("failed", rescue?.used()

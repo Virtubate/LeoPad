@@ -287,9 +287,9 @@ export function acceptableRewording(before: string, after: string): boolean {
  * Keeps the resume in the candidate's words except for the allowed targeted changes. Lines copied
  * from the resume pass; a reworded bullet passes if its original ("from") is in the resume and the
  * rewording is acceptable, otherwise it goes back to the original; anything else invented is removed.
- * Returns null when most of the resume is missing.
+ * Returns null when most of the resume is missing; `tally`, when given, is filled with the counts behind that.
  */
-export function checkWording(doc: TailoredDocument, resumeText: string): { doc: TailoredDocument; removed: number } | null {
+export function checkWording(doc: TailoredDocument, resumeText: string, tally?: { kept: number; removed: number }): { doc: TailoredDocument; removed: number } | null {
   const source = squash(resumeText);
   const found = (text: string) => !text || source.includes(squash(text));
   const resumeNumbers = numbersIn(resumeText);
@@ -332,6 +332,7 @@ export function checkWording(doc: TailoredDocument, resumeText: string): { doc: 
         .map((r) => ({ ...r, entries: r.entries.map((e) => fix(e, r.subtitle ? `${r.title}, ${r.subtitle}` : r.title)).filter((e): e is ResumeEntry => e !== null) })),
     }))
     .filter((s) => s.paragraphs.length || s.entries.length || s.roles.length);
+  if (tally) Object.assign(tally, { kept, removed });
   if (kept === 0 || removed > kept / 4) return null;
   return { doc: { ...doc, sections, edits }, removed };
 }
