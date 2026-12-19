@@ -1,7 +1,8 @@
 import { guard } from "@/lib/core/http";
 import { refreshBatch } from "@/lib/jobs/refresh";
 
-export const maxDuration = 60;
+// A batch writes for up to 40 seconds after reading its boards' feeds.
+export const maxDuration = 120;
 
 export async function POST(request: Request) {
   const auth = await guard(request);

@@ -17,7 +17,8 @@ import { FitReviewer } from "@/components/FitReviewer";
 import { JobsRefresher } from "@/components/JobsRefresher";
 import { MatchList } from "@/components/MatchList";
 
-export const maxDuration = 60;
+// A changed profile rebuilds the matches from every open job before the page shows, which can take most of a minute.
+export const maxDuration = 120;
 
 export default async function Dashboard() {
   const user = await requireUser();

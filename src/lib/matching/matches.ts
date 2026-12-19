@@ -16,6 +16,8 @@ const SAVE_CHUNK = 1000;
 const JOB_COLUMNS = "key, source, board, company, external_id, title, url, apply_url, location, description, remote, department, posted_at, compensation";
 const NEW_DAYS = 3;
 const LOAD_CHUNK = 500;
+/** Chunks read together: reading is most of a rebuild's time, and three at once took about a third off it. */
+const LOADS_AT_ONCE = 3;
 
 interface JobRow {
   key: string;
@@ -86,10 +88,16 @@ export async function computeMatches(userId: string, profile: SearchProfile, opt
     : await sql<Candidate>("select key, title, location, remote from jobs where active and first_seen_at > $1", [run.since]);
   const keys = candidates.filter((c) => filterReason(c, profile) === null).map((c) => c.key);
   const scored: Match[] = [];
-  for (let i = 0; i < keys.length; i += LOAD_CHUNK) {
-    const rows = await sql<JobRow>(`select ${JOB_COLUMNS} from jobs where key = any($1::text[])`, [keys.slice(i, i + LOAD_CHUNK)]);
+  const chunks: string[][] = [];
+  for (let i = 0; i < keys.length; i += LOAD_CHUNK) chunks.push(keys.slice(i, i + LOAD_CHUNK));
+  for (let i = 0; i < chunks.length; i += LOADS_AT_ONCE) {
+    const loaded = await Promise.all(
+      chunks.slice(i, i + LOADS_AT_ONCE).map((chunk) => sql<JobRow>(`select ${JOB_COLUMNS} from jobs where key = any($1::text[])`, [chunk])),
+    );
     // The description is only needed for the score; holding every one until the end took hundreds of megabytes.
-    for (const m of scoreJobs(rows.map(toJob), profile).matches) scored.push({ ...m, job: { ...m.job, description: "" } });
+    for (const rows of loaded) {
+      for (const m of scoreJobs(rows.map(toJob), profile).matches) scored.push({ ...m, job: { ...m.job, description: "" } });
+    }
   }
   let matches = mergeDuplicatePostings(scored);
 

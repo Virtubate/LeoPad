@@ -98,12 +98,14 @@ const SOURCES: Record<SourceName, { url: (slug: string) => string; parse: typeof
   },
 };
 
+/** The JSON at `url`; null when the board doesn't exist (404). Throws when it can't be read. */
 async function fetchJson(url: string, retries = 3): Promise<unknown | null> {
   for (let attempt = 0; attempt < retries; attempt++) {
     try {
       const resp = await fetch(url, {
         headers: { "User-Agent": "LeoPad/0.2 (job search assistant)" },
-        signal: AbortSignal.timeout(20_000),
+        // The largest boards send 40 MB and more, which took 14 seconds when measured.
+        signal: AbortSignal.timeout(45_000),
         cache: "no-store",
       });
       if (resp.status === 404) return null;
@@ -114,7 +116,8 @@ async function fetchJson(url: string, retries = 3): Promise<unknown | null> {
     }
     await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
   }
-  return null;
+  // Not null: that means "this board is gone", and its jobs would all be marked closed over a busy server.
+  throw new Error("The board's server kept answering that it was busy.");
 }
 
 export async function fetchBoard(source: SourceName, slug: string, company: string): Promise<Job[]> {

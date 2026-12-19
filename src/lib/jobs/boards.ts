@@ -1,3 +1,4 @@
+import moreBoards from "./more-boards.json";
 import type { SourceName } from "./sources";
 
 export interface Board {
@@ -8,7 +9,7 @@ export interface Board {
 
 // Public career boards to watch. The slug comes from the careers URL:
 // boards.greenhouse.io/<slug>, jobs.ashbyhq.com/<slug> or jobs.lever.co/<slug>.
-export const BOARDS: Board[] = [
+const HAND_PICKED: Board[] = [
   { source: "greenhouse", slug: "adyen", name: "Adyen" },
   { source: "greenhouse", slug: "affirm", name: "Affirm" },
   { source: "greenhouse", slug: "airbnb", name: "Airbnb" },
@@ -274,3 +275,12 @@ export const BOARDS: Board[] = [
   { source: "lever", slug: "toptal", name: "Toptal" },
   { source: "lever", slug: "zoox", name: "Zoox" },
 ];
+
+/**
+ * Boards added in bulk (December 2026), as [source, slug, company name]. Each one answered on its
+ * own public feed with at least ten US office jobs, and the name is the one the employer gives
+ * there. Candidate slugs came from public lists of board names; see docs/architecture.md.
+ */
+const MORE = moreBoards as [SourceName, string, string][];
+
+export const BOARDS: Board[] = [...HAND_PICKED, ...MORE.map(([source, slug, name]) => ({ source, slug, name }))];

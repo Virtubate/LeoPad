@@ -24,8 +24,9 @@ export async function discover(budgetMs: number): Promise<DiscoverResult> {
   const result: DiscoverResult = { boardsRefreshed: 0, boardsRemaining: 0, usersRanked: 0, fitsReviewed: 0 };
 
   // Leave at least half the budget for ranking and reviews.
-  while (Date.now() < deadline - budgetMs / 2) {
-    const batch = await refreshBatch();
+  const refreshUntil = deadline - budgetMs / 2;
+  while (Date.now() < refreshUntil) {
+    const batch = await refreshBatch(Math.min(40_000, refreshUntil - Date.now()));
     result.boardsRefreshed += batch.refreshed;
     result.boardsRemaining = batch.remaining;
     if (batch.busy || batch.refreshed === 0 || batch.remaining === 0) break;
